@@ -1,0 +1,22 @@
+services:
+  mysql:
+    image: mysql:8
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpass
+      MYSQL_DATABASE: sniper
+      MYSQL_USER: sniper
+      MYSQL_PASSWORD: sniperpass
+    ports: ["3306:3306"]
+    volumes: [mysql_data:/var/lib/mysql]
+  rabbitmq:
+    image: rabbitmq:3-management
+    environment:
+      RABBITMQ_DEFAULT_USER: sniper
+      RABBITMQ_DEFAULT_PASS: sniperpass
+    ports: ["5672:5672", "15672:15672"]
+  redis:
+    image: redis:7
+    command: redis-server --requirepass sniperpass
+    ports: ["6379:6379"]
+volumes:
+  mysql_data:
