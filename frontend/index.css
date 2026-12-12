@@ -1,0 +1,42 @@
+body {
+  margin: 0;
+  padding: 20px;
+  font-family: Arial, sans-serif;
+  background-color: #f4f6f9;
+}
+
+h1 {
+  color: #222;
+}
+
+h2 {
+  color: #1565c0;
+}
+
+nav {
+  margin: 20px 0;
+}
+
+nav a {
+  text-decoration: none;
+  color: #1565c0;
+  margin: 5px;
+  font-weight: bold;
+}
+
+nav a:hover {
+  color: #e65100;
+}
+
+input {
+  padding: 10px;
+  width: 250px;
+}
+
+button {
+  padding: 10px 20px;
+  background-color: #1565c0;
+  color: white;
+  border: none;
+  cursor: pointer;
+}
