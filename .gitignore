@@ -37,3 +37,10 @@ frontend/dist/
 
 # Debug logs
 npm-debug.log*
+
+# Local secrets and generated files
+**/application.properties
+**/target/
+**/.idea/
+**/*.backup
+**/startup-error.txt
