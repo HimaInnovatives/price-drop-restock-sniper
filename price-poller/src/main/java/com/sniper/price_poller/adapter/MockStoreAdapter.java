@@ -5,10 +5,13 @@ import com.sniper.price_poller.dto.ProductResponse;
 import com.sniper.price_poller.dto.StoreProductResponse;
 import org.springframework.stereotype.Component;
 
+import java.net.URI;
+
 @Component
 public class MockStoreAdapter implements StoreAdapter {
 
     private static final String STORE_PRODUCT_PREFIX = "MOCK-STORE-";
+    private static final String STORE_BASE_URL = "http://localhost:8081";
 
     private final MockStoreClient mockStoreClient;
 
@@ -23,13 +26,53 @@ public class MockStoreAdapter implements StoreAdapter {
 
     @Override
     public boolean supports(String productUrl) {
-        return false;
+
+        if (productUrl == null || productUrl.isBlank()) {
+            return false;
+        }
+
+        try {
+            URI uri = URI.create(productUrl);
+
+            return "http".equalsIgnoreCase(uri.getScheme())
+                    && "localhost".equalsIgnoreCase(uri.getHost())
+                    && uri.getPort() == 8081
+                    && uri.getPath() != null
+                    && uri.getPath().matches("/store/products/[1-9][0-9]*")
+                    && uri.getQuery() == null
+                    && uri.getFragment() == null;
+
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 
     @Override
     public StoreProductResponse resolveProduct(String productUrl) {
-        throw new UnsupportedOperationException(
-                "Mock Store URL resolution is not implemented yet."
+
+        if (!supports(productUrl)) {
+            throw new IllegalArgumentException(
+                    "Unsupported Mock Store product URL: " + productUrl
+            );
+        }
+
+        URI uri = URI.create(productUrl);
+
+        String numericId = uri.getPath()
+                .substring("/store/products/".length());
+
+        Long productId = Long.parseLong(numericId);
+
+        ProductResponse product = mockStoreClient.getProduct(productId);
+
+        return new StoreProductResponse(
+                getStoreName(),
+                STORE_PRODUCT_PREFIX + productId,
+                productUrl,
+                product.getName(),
+                product.getPrice(),
+                "INR",
+                product.isInStock()
         );
     }
 
@@ -62,7 +105,7 @@ public class MockStoreAdapter implements StoreAdapter {
         return new StoreProductResponse(
                 getStoreName(),
                 storeProductId,
-                null,
+                STORE_BASE_URL + "/store/products/" + productId,
                 product.getName(),
                 product.getPrice(),
                 "INR",
