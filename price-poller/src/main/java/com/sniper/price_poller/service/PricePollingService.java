@@ -1,20 +1,16 @@
 package com.sniper.price_poller.service;
 
+import com.sniper.price_poller.adapter.StoreAdapter;
 import com.sniper.price_poller.backend.BackendApiClient;
-import com.sniper.price_poller.client.MockStoreClient;
-import com.sniper.price_poller.dto.ProductRegistrationRequest;
-import com.sniper.price_poller.dto.ProductResponse;
-import com.sniper.price_poller.dto.ProductUpdateRequest;
-import com.sniper.price_poller.event.PriceDropEvent;
-import com.sniper.price_poller.event.RestockEvent;
-import com.sniper.price_poller.publisher.RabbitMQEventPublisher;
+import com.sniper.price_poller.dto.MonitoringRegistrationResponse;
+import com.sniper.price_poller.dto.ProductObservationRequest;
+import com.sniper.price_poller.dto.StoreProductResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import java.time.Instant;
+import java.util.List;
 
 @Service
 public class PricePollingService {
@@ -22,136 +18,87 @@ public class PricePollingService {
     private static final Logger logger =
             LoggerFactory.getLogger(PricePollingService.class);
 
-    private final MockStoreClient mockStoreClient;
     private final BackendApiClient backendApiClient;
-    private final RabbitMQEventPublisher rabbitMQEventPublisher;
-
-    private final Map<Long, ProductResponse> previousProducts =
-            new ConcurrentHashMap<>();
-
-    private final Set<String> registeredProducts =
-            ConcurrentHashMap.newKeySet();
+    private final List<StoreAdapter> storeAdapters;
 
     public PricePollingService(
-            MockStoreClient mockStoreClient,
             BackendApiClient backendApiClient,
-            RabbitMQEventPublisher rabbitMQEventPublisher) {
+            List<StoreAdapter> storeAdapters) {
 
-        this.mockStoreClient = mockStoreClient;
         this.backendApiClient = backendApiClient;
-        this.rabbitMQEventPublisher = rabbitMQEventPublisher;
+        this.storeAdapters = storeAdapters;
     }
 
-    public ProductResponse pollProduct(Long productId) {
+    public void pollActiveProducts() {
 
-        ProductResponse currentProduct =
-                mockStoreClient.getProduct(productId);
+        logger.info("Fetching active monitoring registrations from Backend...");
 
-        String storeProductId = "MOCK-STORE-" + productId;
+        List<MonitoringRegistrationResponse> registrations =
+                backendApiClient.getActiveMonitoringRegistrations();
 
-        if (!registeredProducts.contains(storeProductId)) {
-
-            ProductRegistrationRequest registrationRequest =
-                    new ProductRegistrationRequest(
-                            currentProduct.getName(),
-                            storeProductId,
-                            currentProduct.getPrice(),
-                            currentProduct.isInStock()
-                    );
-
-            backendApiClient.registerProduct(registrationRequest);
-
-            logger.info(
-                    "Backend registration verified for product: {}",
-                    storeProductId
-            );
+        if (registrations.isEmpty()) {
+            logger.info("No active monitoring registrations found.");
+            return;
         }
-
-        ProductUpdateRequest updateRequest =
-                new ProductUpdateRequest(
-                        currentProduct.getPrice(),
-                        currentProduct.isInStock()
-                );
-
-        backendApiClient.updateProduct(storeProductId, updateRequest);
-
-        registeredProducts.add(storeProductId);
-
-        ProductResponse previousProduct =
-                previousProducts.get(productId);
 
         logger.info(
-                "STOCK DEBUG | Product: {} | Previous Stock: {} | Current Stock: {}",
-                currentProduct.getName(),
-                previousProduct == null ? "FIRST POLL" : previousProduct.isInStock(),
-                currentProduct.isInStock()
+                "Starting polling for {} active registrations.",
+                registrations.size()
         );
 
-        if (previousProduct == null) {
+        for (MonitoringRegistrationResponse registration : registrations) {
 
-            logger.info(
-                    "First poll completed for product: {}",
-                    currentProduct.getName()
-            );
+            try {
+                pollRegistration(registration);
 
-        } else {
+            } catch (Exception e) {
 
-            double previousPrice = previousProduct.getPrice();
-            double currentPrice = currentProduct.getPrice();
-
-            logger.info(
-                    "Product: {} | Previous price: {} | Current price: {}",
-                    currentProduct.getName(),
-                    previousPrice,
-                    currentPrice
-            );
-
-            if (currentPrice < previousPrice) {
-
-                PriceDropEvent event = new PriceDropEvent(
-                        currentProduct.getId(),
-                        currentProduct.getName(),
-                        previousPrice,
-                        currentPrice
+                logger.error(
+                        "Failed to poll Backend product ID {}: {}",
+                        registration.productId(),
+                        e.getMessage(),
+                        e
                 );
-
-                logger.info(
-                        "PRICE DROP DETECTED! Product: {}, ID: {}, Old Price: {}, New Price: {}, Event Time: {}",
-                        event.getProductName(),
-                        event.getProductId(),
-                        event.getPreviousPrice(),
-                        event.getCurrentPrice(),
-                        event.getEventTimestamp()
-                );
-
-                rabbitMQEventPublisher.publishPriceDrop(event);
-            }
-
-            if (!previousProduct.isInStock()
-                    && currentProduct.isInStock()) {
-
-                RestockEvent event = new RestockEvent(
-                        currentProduct.getId(),
-                        currentProduct.getName()
-                );
-
-                logger.info(
-                        "RESTOCK DETECTED! Product: {}, ID: {}, Event Time: {}",
-                        event.getProductName(),
-                        event.getProductId(),
-                        event.getEventTimestamp()
-                );
-
-                logger.info("RESTOCK PUBLISH STARTED for product: {}", event.getProductName());
-
-                rabbitMQEventPublisher.publishRestock(event);
-
-                logger.info("RESTOCK PUBLISH COMPLETED for product: {}", event.getProductName());
             }
         }
 
-        previousProducts.put(productId, currentProduct);
+        logger.info("Active product polling completed.");
+    }
 
-        return currentProduct;
+    public void pollRegistration(
+            MonitoringRegistrationResponse registration) {
+
+        StoreAdapter adapter = storeAdapters.stream()
+                .filter(candidate ->
+                        candidate.supports(registration.productUrl()))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "No store adapter supports product URL: "
+                                + registration.productUrl()
+                ));
+
+        StoreProductResponse product =
+                adapter.resolveProduct(registration.productUrl());
+
+        ProductObservationRequest observation =
+                new ProductObservationRequest(
+                        registration.productId(),
+                        product.store(),
+                        product.storeProductId(),
+                        product.productUrl(),
+                        product.currentPrice(),
+                        product.inStock(),
+                        Instant.now()
+                );
+
+        backendApiClient.submitObservation(observation);
+
+        logger.info(
+                "Observation submitted | Backend product ID: {} | Store product ID: {} | Price: {} | In stock: {}",
+                registration.productId(),
+                product.storeProductId(),
+                product.currentPrice(),
+                product.inStock()
+        );
     }
 }

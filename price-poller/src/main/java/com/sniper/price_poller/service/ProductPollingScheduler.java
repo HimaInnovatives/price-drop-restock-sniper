@@ -1,4 +1,3 @@
-
 package com.sniper.price_poller.service;
 
 import org.slf4j.Logger;
@@ -22,25 +21,20 @@ public class ProductPollingScheduler {
     @Scheduled(fixedRate = 30000)
     public void pollProductsAutomatically() {
 
-        logger.info("Automatic polling started...");
+        logger.info("Automatic polling cycle started...");
 
-        for (long productId = 1; productId <= 4; productId++) {
+        try {
+            pricePollingService.pollActiveProducts();
 
-            try {
+        } catch (Exception e) {
 
-                pricePollingService.pollProduct(productId);
-
-            } catch (Exception e) {
-
-                logger.error(
-                        "Failed to poll product ID: {}. Error: {}",
-                        productId,
-                        e.getMessage(),
-                        e
-                );
-            }
+            logger.error(
+                    "Automatic polling cycle failed: {}",
+                    e.getMessage(),
+                    e
+            );
         }
 
-        logger.info("Automatic polling completed.");
+        logger.info("Automatic polling cycle completed.");
     }
 }

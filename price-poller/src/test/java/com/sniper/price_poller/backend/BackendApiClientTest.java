@@ -1,15 +1,16 @@
 package com.sniper.price_poller.backend;
 
-import com.sniper.price_poller.dto.BackendProductResponse;
-import com.sniper.price_poller.dto.ProductRegistrationRequest;
-import com.sniper.price_poller.dto.ProductUpdateRequest;
+import com.sniper.price_poller.dto.MonitoringRegistrationResponse;
+import com.sniper.price_poller.dto.ProductObservationRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
+
+import java.time.Instant;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.*;
@@ -33,169 +34,146 @@ class BackendApiClientTest {
     }
 
     @Test
-    void shouldRegisterProductSuccessfully() {
-        String responseJson = """
-                {
-                    "id": 1,
-                    "name": "Laptop",
-                    "storeProductId": "MOCK-STORE-1",
-                    "currentPrice": 50000.0,
-                    "inStock": true,
-                    "lastCheckedAt": "2026-12-12T14:30:00"
-                }
-                """;
+    void shouldFetchActiveRegistrationsFromDirectJsonArray() {
 
-        server.expect(requestTo("http://localhost:8080/api/products"))
-                .andExpect(method(HttpMethod.POST))
-                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(content().json("""
-                        {
-                            "name": "Laptop",
-                            "storeProductId": "MOCK-STORE-1",
-                            "currentPrice": 50000.0,
-                            "inStock": true
-                        }
-                        """))
-                .andRespond(withSuccess(
-                        responseJson,
-                        MediaType.APPLICATION_JSON
-                ));
-
-        ProductRegistrationRequest request =
-                new ProductRegistrationRequest(
-                        "Laptop",
-                        "MOCK-STORE-1",
-                        50000.0,
-                        true
-                );
-
-        BackendProductResponse response =
-                backendApiClient.registerProduct(request);
-
-        assertEquals(1L, response.id());
-        assertEquals("MOCK-STORE-1", response.storeProductId());
-        assertEquals(50000.0, response.currentPrice());
-
-        server.verify();
-    }
-
-    @Test
-    void shouldFindExistingProductWhenRegistrationReturnsConflict() {
         String responseJson = """
                 [
                     {
-                        "id": 1,
-                        "name": "Laptop",
+                        "productId": 3,
+                        "store": "MOCK_STORE",
                         "storeProductId": "MOCK-STORE-1",
-                        "currentPrice": 50000.0,
-                        "inStock": true,
-                        "lastCheckedAt": "2026-12-12T14:30:00"
+                        "productUrl": "http://localhost:8081/store/products/1"
                     }
                 ]
                 """;
 
-        server.expect(requestTo("http://localhost:8080/api/products"))
-                .andExpect(method(HttpMethod.POST))
-                .andRespond(withStatus(HttpStatus.CONFLICT));
-
-        server.expect(requestTo("http://localhost:8080/api/products"))
+        server.expect(requestTo(
+                        "http://localhost:8080/api/internal/monitoring/registrations"
+                ))
                 .andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess(
                         responseJson,
                         MediaType.APPLICATION_JSON
                 ));
 
-        ProductRegistrationRequest request =
-                new ProductRegistrationRequest(
-                        "Laptop",
-                        "MOCK-STORE-1",
-                        50000.0,
-                        true
-                );
+        List<MonitoringRegistrationResponse> registrations =
+                backendApiClient.getActiveMonitoringRegistrations();
 
-        BackendProductResponse response =
-                backendApiClient.registerProduct(request);
-
-        assertEquals(1L, response.id());
-        assertEquals("MOCK-STORE-1", response.storeProductId());
+        assertEquals(1, registrations.size());
+        assertEquals(3L, registrations.get(0).productId());
+        assertEquals("MOCK_STORE", registrations.get(0).store());
+        assertEquals("MOCK-STORE-1", registrations.get(0).storeProductId());
+        assertEquals(
+                "http://localhost:8081/store/products/1",
+                registrations.get(0).productUrl()
+        );
 
         server.verify();
     }
 
     @Test
-    void shouldThrowExceptionWhenConflictProductCannotBeFound() {
-        server.expect(requestTo("http://localhost:8080/api/products"))
-                .andExpect(method(HttpMethod.POST))
-                .andRespond(withStatus(HttpStatus.CONFLICT));
+    void shouldReturnEmptyListWhenNoActiveRegistrationsExist() {
 
-        server.expect(requestTo("http://localhost:8080/api/products"))
+        server.expect(requestTo(
+                        "http://localhost:8080/api/internal/monitoring/registrations"
+                ))
                 .andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess(
                         "[]",
                         MediaType.APPLICATION_JSON
                 ));
 
-        ProductRegistrationRequest request =
-                new ProductRegistrationRequest(
-                        "Laptop",
-                        "MOCK-STORE-99",
-                        50000.0,
-                        true
-                );
+        List<MonitoringRegistrationResponse> registrations =
+                backendApiClient.getActiveMonitoringRegistrations();
+
+        assertTrue(registrations.isEmpty());
+
+        server.verify();
+    }
+
+    @Test
+    void shouldThrowExceptionWhenFetchingRegistrationsFails() {
+
+        server.expect(requestTo(
+                        "http://localhost:8080/api/internal/monitoring/registrations"
+                ))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withServerError());
 
         assertThrows(
                 IllegalStateException.class,
-                () -> backendApiClient.registerProduct(request)
+                () -> backendApiClient.getActiveMonitoringRegistrations()
         );
 
         server.verify();
     }
 
     @Test
-    void shouldUpdateProductSuccessfully() {
+    void shouldSubmitProductObservationSuccessfully() {
+
+        Instant observedAt = Instant.parse("2026-12-17T07:30:00Z");
+
+        ProductObservationRequest request =
+                new ProductObservationRequest(
+                        3L,
+                        "MOCK_STORE",
+                        "MOCK-STORE-1",
+                        "http://localhost:8081/store/products/1",
+                        48000.0,
+                        true,
+                        observedAt
+                );
+
         server.expect(requestTo(
-                        "http://localhost:8080/api/products/store/MOCK-STORE-1"
+                        "http://localhost:8080/api/internal/products/observations"
                 ))
-                .andExpect(method(HttpMethod.PUT))
-                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().contentTypeCompatibleWith(
+                        MediaType.APPLICATION_JSON
+                ))
                 .andExpect(content().json("""
                         {
+                            "productId": 3,
+                            "store": "MOCK_STORE",
+                            "storeProductId": "MOCK-STORE-1",
+                            "productUrl": "http://localhost:8081/store/products/1",
                             "currentPrice": 48000.0,
-                            "inStock": true
+                            "inStock": true,
+                            "observedAt": "2026-12-17T07:30:00Z"
                         }
                         """))
                 .andRespond(withSuccess());
 
-        ProductUpdateRequest request =
-                new ProductUpdateRequest(48000.0, true);
-
         assertDoesNotThrow(() ->
-                backendApiClient.updateProduct(
-                        "MOCK-STORE-1",
-                        request
-                )
+                backendApiClient.submitObservation(request)
         );
 
         server.verify();
     }
 
     @Test
-    void shouldThrowExceptionWhenBackendUpdateFails() {
-        server.expect(requestTo(
-                        "http://localhost:8080/api/products/store/MOCK-STORE-1"
-                ))
-                .andExpect(method(HttpMethod.PUT))
-                .andRespond(withServerError());
+    void shouldThrowExceptionWhenObservationSubmissionFails() {
 
-        ProductUpdateRequest request =
-                new ProductUpdateRequest(48000.0, true);
+        ProductObservationRequest request =
+                new ProductObservationRequest(
+                        3L,
+                        "MOCK_STORE",
+                        "MOCK-STORE-1",
+                        "http://localhost:8081/store/products/1",
+                        48000.0,
+                        true,
+                        Instant.parse("2026-12-17T07:30:00Z")
+                );
+
+        server.expect(requestTo(
+                        "http://localhost:8080/api/internal/products/observations"
+                ))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withServerError());
 
         assertThrows(
                 IllegalStateException.class,
-                () -> backendApiClient.updateProduct(
-                        "MOCK-STORE-1",
-                        request
-                )
+                () -> backendApiClient.submitObservation(request)
         );
 
         server.verify();

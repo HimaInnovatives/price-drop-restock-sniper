@@ -1,365 +1,202 @@
-
 package com.sniper.price_poller.service;
 
-
-import com.sniper.price_poller.event.PriceDropEvent;
-import com.sniper.price_poller.event.RestockEvent;
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
+import com.sniper.price_poller.adapter.StoreAdapter;
 import com.sniper.price_poller.backend.BackendApiClient;
-import com.sniper.price_poller.client.MockStoreClient;
-import com.sniper.price_poller.dto.ProductResponse;
-import com.sniper.price_poller.publisher.RabbitMQEventPublisher;
+import com.sniper.price_poller.dto.MonitoringRegistrationResponse;
+import com.sniper.price_poller.dto.ProductObservationRequest;
+import com.sniper.price_poller.dto.StoreProductResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.slf4j.LoggerFactory;
-import org.springframework.test.util.ReflectionTestUtils;
+import org.mockito.ArgumentCaptor;
 
-import java.util.Map;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class PricePollingServiceTest {
 
-    private MockStoreClient mockStoreClient;
     private BackendApiClient backendApiClient;
-    private RabbitMQEventPublisher rabbitMQEventPublisher;
+    private StoreAdapter storeAdapter;
     private PricePollingService pricePollingService;
-
-    private Logger logger;
-    private ListAppender<ILoggingEvent> logAppender;
 
     @BeforeEach
     void setUp() {
-
-        mockStoreClient = mock(MockStoreClient.class);
         backendApiClient = mock(BackendApiClient.class);
-        rabbitMQEventPublisher = mock(RabbitMQEventPublisher.class);
+        storeAdapter = mock(StoreAdapter.class);
 
         pricePollingService = new PricePollingService(
-                mockStoreClient,
                 backendApiClient,
-                rabbitMQEventPublisher
+                List.of(storeAdapter)
+        );
+    }
+
+    private MonitoringRegistrationResponse createRegistration(
+            Long productId, String productUrl) {
+
+        return new MonitoringRegistrationResponse(
+                productId,
+                "MOCK_STORE",
+                "MOCK-STORE-1",
+                productUrl
+        );
+    }
+
+    private StoreProductResponse createStoreProduct(
+            double price, boolean inStock) {
+
+        return new StoreProductResponse(
+                "MOCK_STORE",
+                "MOCK-STORE-1",
+                "http://localhost:8081/store/products/1",
+                "Laptop",
+                price,
+                "INR",
+                inStock
+        );
+    }
+
+    @Test
+    void shouldFetchActiveRegistrationsFromBackend() {
+
+        when(backendApiClient.getActiveMonitoringRegistrations())
+                .thenReturn(List.of());
+
+        pricePollingService.pollActiveProducts();
+
+        verify(backendApiClient).getActiveMonitoringRegistrations();
+        verifyNoInteractions(storeAdapter);
+    }
+
+    @Test
+    void shouldSubmitObservationUsingBackendProductId() {
+
+        String url = "http://localhost:8081/store/products/1";
+
+        MonitoringRegistrationResponse registration =
+                createRegistration(3L, url);
+
+        StoreProductResponse product =
+                createStoreProduct(48000, true);
+
+        when(storeAdapter.supports(url)).thenReturn(true);
+        when(storeAdapter.resolveProduct(url)).thenReturn(product);
+
+        when(backendApiClient.getActiveMonitoringRegistrations())
+                .thenReturn(List.of(registration));
+
+        pricePollingService.pollActiveProducts();
+
+        ArgumentCaptor<ProductObservationRequest> captor =
+                ArgumentCaptor.forClass(ProductObservationRequest.class);
+
+        verify(backendApiClient).submitObservation(captor.capture());
+
+        ProductObservationRequest observation = captor.getValue();
+
+        assertEquals(3L, observation.productId());
+        assertEquals("MOCK_STORE", observation.store());
+        assertEquals("MOCK-STORE-1", observation.storeProductId());
+        assertEquals(url, observation.productUrl());
+        assertEquals(48000.0, observation.currentPrice());
+        assertTrue(observation.inStock());
+        assertNotNull(observation.observedAt());
+
+        verify(storeAdapter).resolveProduct(url);
+    }
+
+    @Test
+    void shouldSubmitOutOfStockObservation() {
+
+        String url = "http://localhost:8081/store/products/1";
+
+        when(storeAdapter.supports(url)).thenReturn(true);
+        when(storeAdapter.resolveProduct(url))
+                .thenReturn(createStoreProduct(50000, false));
+
+        pricePollingService.pollRegistration(
+                createRegistration(3L, url)
         );
 
-        logger = (Logger) LoggerFactory.getLogger(PricePollingService.class);
+        ArgumentCaptor<ProductObservationRequest> captor =
+                ArgumentCaptor.forClass(ProductObservationRequest.class);
 
-        logAppender = new ListAppender<>();
-        logAppender.start();
+        verify(backendApiClient).submitObservation(captor.capture());
 
-        logger.addAppender(logAppender);
-    }
-
-    private ProductResponse createProduct(
-            Long id, String name, double price, boolean inStock) {
-
-        ProductResponse product = new ProductResponse();
-        product.setId(id);
-        product.setName(name);
-        product.setPrice(price);
-        product.setInStock(inStock);
-
-        return product;
+        assertFalse(captor.getValue().inStock());
+        assertEquals(50000.0, captor.getValue().currentPrice());
     }
 
     @Test
-    void firstPollShouldStoreProduct() {
+    void shouldNotSubmitObservationWhenUrlIsUnsupported() {
 
-        ProductResponse product =
-                createProduct(1L, "Laptop", 50000, true);
+        String url = "https://example.com/product/1";
 
-        when(mockStoreClient.getProduct(1L)).thenReturn(product);
+        when(storeAdapter.supports(url)).thenReturn(false);
 
-        pricePollingService.pollProduct(1L);
-
-        verify(mockStoreClient).getProduct(1L);
-        verifyNoInteractions(rabbitMQEventPublisher);
-
-        assertTrue(logAppender.list.stream()
-                .anyMatch(log -> log.getFormattedMessage()
-                        .contains("First poll completed")));
-    }
-
-
-    @Test
-    void firstPollShouldRegisterProductWithBackend() {
-
-        ProductResponse product =
-                createProduct(1L, "Laptop", 50000, true);
-
-        when(mockStoreClient.getProduct(1L)).thenReturn(product);
-
-        pricePollingService.pollProduct(1L);
-
-        verify(backendApiClient).registerProduct(
-                argThat(request ->
-                        request.name().equals("Laptop")
-                                && request.storeProductId().equals("MOCK-STORE-1")
-                                && request.currentPrice() == 50000
-                                && request.inStock()
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> pricePollingService.pollRegistration(
+                        createRegistration(3L, url)
                 )
         );
 
-        verify(backendApiClient).updateProduct(
-                eq("MOCK-STORE-1"),
-                argThat(request ->
-                        request.currentPrice() == 50000
-                                && request.inStock()
-                )
-        );
-    }
-
-
-    @Test
-    void repeatedPollShouldNotRegisterProductAgain() {
-
-        ProductResponse firstProduct =
-                createProduct(1L, "Laptop", 50000, true);
-
-        ProductResponse secondProduct =
-                createProduct(1L, "Laptop", 48000, true);
-
-        when(mockStoreClient.getProduct(1L))
-                .thenReturn(firstProduct)
-                .thenReturn(secondProduct);
-
-        pricePollingService.pollProduct(1L);
-        pricePollingService.pollProduct(1L);
-
-        verify(backendApiClient, times(1)).registerProduct(
-                any(com.sniper.price_poller.dto.ProductRegistrationRequest.class)
-        );
-
-        verify(backendApiClient, times(2)).updateProduct(
-                eq("MOCK-STORE-1"),
-                any(com.sniper.price_poller.dto.ProductUpdateRequest.class)
-        );
-
-        verify(rabbitMQEventPublisher).publishPriceDrop(
-                argThat(event ->
-                        event.getPreviousPrice() == 50000
-                                && event.getCurrentPrice() == 48000
-                )
-        );
+        verify(backendApiClient, never()).submitObservation(any());
     }
 
     @Test
-    void shouldDetectPriceDrop() {
+    void shouldContinuePollingWhenOneRegistrationFails() {
 
-        ProductResponse oldProduct =
-                createProduct(1L, "Laptop", 55000, true);
+        String firstUrl = "http://localhost:8081/store/products/1";
+        String secondUrl = "http://localhost:8081/store/products/2";
 
-        ProductResponse newProduct =
-                createProduct(1L, "Laptop", 50000, true);
+        MonitoringRegistrationResponse first =
+                createRegistration(3L, firstUrl);
 
-        when(mockStoreClient.getProduct(1L))
-                .thenReturn(oldProduct)
-                .thenReturn(newProduct);
+        MonitoringRegistrationResponse second =
+                createRegistration(4L, secondUrl);
 
-        pricePollingService.pollProduct(1L);
-        pricePollingService.pollProduct(1L);
+        when(backendApiClient.getActiveMonitoringRegistrations())
+                .thenReturn(List.of(first, second));
 
-        assertTrue(logAppender.list.stream()
-                .anyMatch(log -> log.getFormattedMessage()
-                        .contains("PRICE DROP DETECTED!")));
+        when(storeAdapter.supports(firstUrl)).thenReturn(true);
+        when(storeAdapter.supports(secondUrl)).thenReturn(true);
 
-        verify(rabbitMQEventPublisher).publishPriceDrop(
-                argThat(event ->
-                        event.getProductId().equals(1L)
-                                && event.getPreviousPrice() == 55000
-                                && event.getCurrentPrice() == 50000
-                                && event.getEventType().equals("PRICE_DROP")
-                )
-        );
-
-        verify(rabbitMQEventPublisher, never())
-                .publishRestock(any());
-
-        verify(mockStoreClient, times(2)).getProduct(1L);
-    }
-
-    @Test
-    void shouldDetectRestock() {
-
-        ProductResponse oldProduct =
-                createProduct(1L, "Laptop", 50000, false);
-
-        ProductResponse newProduct =
-                createProduct(1L, "Laptop", 50000, true);
-
-        when(mockStoreClient.getProduct(1L))
-                .thenReturn(oldProduct)
-                .thenReturn(newProduct);
-
-        pricePollingService.pollProduct(1L);
-        pricePollingService.pollProduct(1L);
-
-        assertTrue(logAppender.list.stream()
-                .anyMatch(log -> log.getFormattedMessage()
-                        .contains("RESTOCK DETECTED!")));
-
-        verify(rabbitMQEventPublisher).publishRestock(
-                argThat(event ->
-                        event.getProductId().equals(1L)
-                                && !event.isPreviousInStock()
-                                && event.isCurrentInStock()
-                                && event.getEventType().equals("RESTOCK")
-                )
-        );
-
-        verify(rabbitMQEventPublisher, never())
-                .publishPriceDrop(any());
-
-        verify(mockStoreClient, times(2)).getProduct(1L);
-    }
-
-    @Test
-    void shouldNotDetectEventsWhenPriceAndStockAreUnchanged() {
-
-        ProductResponse product =
-                createProduct(1L, "Laptop", 50000, true);
-
-        when(mockStoreClient.getProduct(1L)).thenReturn(product);
-
-        pricePollingService.pollProduct(1L);
-        pricePollingService.pollProduct(1L);
-
-        assertFalse(logAppender.list.stream()
-                .anyMatch(log -> log.getFormattedMessage()
-                        .contains("PRICE DROP DETECTED!")
-                        || log.getFormattedMessage()
-                        .contains("RESTOCK DETECTED!")));
-
-        verifyNoInteractions(rabbitMQEventPublisher);
-    }
-
-    @Test
-    void failedRequestShouldNotOverwritePreviousProduct() {
-
-        ProductResponse oldProduct =
-                createProduct(1L, "Laptop", 55000, true);
-
-        when(mockStoreClient.getProduct(1L))
-                .thenReturn(oldProduct)
+        when(storeAdapter.resolveProduct(firstUrl))
                 .thenThrow(new RuntimeException("Mock Store unavailable"));
 
-        pricePollingService.pollProduct(1L);
+        when(storeAdapter.resolveProduct(secondUrl))
+                .thenReturn(createStoreProduct(25000, true));
 
-        assertThrows(RuntimeException.class,
-                () -> pricePollingService.pollProduct(1L));
+        pricePollingService.pollActiveProducts();
 
-        Map<Long, ProductResponse> storedProducts =
-                (Map<Long, ProductResponse>) ReflectionTestUtils.getField(
-                        pricePollingService, "previousProducts");
-
-        assertSame(oldProduct, storedProducts.get(1L));
-
-        verifyNoInteractions(rabbitMQEventPublisher);
+        verify(backendApiClient).submitObservation(
+                argThat(observation ->
+                        observation.productId().equals(4L)
+                )
+        );
     }
 
     @Test
-    void failedPriceDropPublishingShouldNotOverwritePreviousProduct() {
+    void shouldSubmitEachActiveRegistration() {
 
-        ProductResponse oldProduct =
-                createProduct(1L, "Laptop", 55000, true);
+        String firstUrl = "http://localhost:8081/store/products/1";
+        String secondUrl = "http://localhost:8081/store/products/2";
 
-        ProductResponse newProduct =
-                createProduct(1L, "Laptop", 50000, true);
+        when(backendApiClient.getActiveMonitoringRegistrations())
+                .thenReturn(List.of(
+                        createRegistration(3L, firstUrl),
+                        createRegistration(4L, secondUrl)
+                ));
 
-        when(mockStoreClient.getProduct(1L))
-                .thenReturn(oldProduct)
-                .thenReturn(newProduct);
+        when(storeAdapter.supports(anyString())).thenReturn(true);
+        when(storeAdapter.resolveProduct(anyString()))
+                .thenReturn(createStoreProduct(30000, true));
 
-        doThrow(new RuntimeException("RabbitMQ unavailable"))
-                .when(rabbitMQEventPublisher)
-                .publishPriceDrop(any(PriceDropEvent.class));
+        pricePollingService.pollActiveProducts();
 
-        pricePollingService.pollProduct(1L);
-
-        assertThrows(RuntimeException.class,
-                () -> pricePollingService.pollProduct(1L));
-
-        Map<Long, ProductResponse> storedProducts =
-                (Map<Long, ProductResponse>) ReflectionTestUtils.getField(
-                        pricePollingService, "previousProducts");
-
-        assertSame(oldProduct, storedProducts.get(1L));
-    }
-
-    @Test
-    void failedRestockPublishingShouldNotOverwritePreviousProduct() {
-
-        ProductResponse oldProduct =
-                createProduct(1L, "Laptop", 50000, false);
-
-        ProductResponse newProduct =
-                createProduct(1L, "Laptop", 50000, true);
-
-        when(mockStoreClient.getProduct(1L))
-                .thenReturn(oldProduct)
-                .thenReturn(newProduct);
-
-        doThrow(new RuntimeException("RabbitMQ unavailable"))
-                .when(rabbitMQEventPublisher)
-                .publishRestock(any(RestockEvent.class));
-
-        pricePollingService.pollProduct(1L);
-
-        assertThrows(RuntimeException.class,
-                () -> pricePollingService.pollProduct(1L));
-
-        Map<Long, ProductResponse> storedProducts =
-                (Map<Long, ProductResponse>) ReflectionTestUtils.getField(
-                        pricePollingService, "previousProducts");
-
-        assertSame(oldProduct, storedProducts.get(1L));
-    }
-
-    @Test
-    void shouldNotDetectPriceDropWhenPriceIncreases() {
-
-        ProductResponse oldProduct =
-                createProduct(1L, "Laptop", 50000, true);
-
-        ProductResponse newProduct =
-                createProduct(1L, "Laptop", 55000, true);
-
-        when(mockStoreClient.getProduct(1L))
-                .thenReturn(oldProduct)
-                .thenReturn(newProduct);
-
-        pricePollingService.pollProduct(1L);
-        pricePollingService.pollProduct(1L);
-
-        verify(rabbitMQEventPublisher, never())
-                .publishPriceDrop(any());
-
-        verify(rabbitMQEventPublisher, never())
-                .publishRestock(any());
-    }
-
-    @Test
-    void shouldNotDetectRestockWhenProductGoesOutOfStock() {
-
-        ProductResponse oldProduct =
-                createProduct(1L, "Laptop", 50000, true);
-
-        ProductResponse newProduct =
-                createProduct(1L, "Laptop", 50000, false);
-
-        when(mockStoreClient.getProduct(1L))
-                .thenReturn(oldProduct)
-                .thenReturn(newProduct);
-
-        pricePollingService.pollProduct(1L);
-        pricePollingService.pollProduct(1L);
-
-        verify(rabbitMQEventPublisher, never())
-                .publishRestock(any());
-
-        verify(rabbitMQEventPublisher, never())
-                .publishPriceDrop(any());
+        verify(backendApiClient, times(2)).submitObservation(any());
+        verify(storeAdapter).resolveProduct(firstUrl);
+        verify(storeAdapter).resolveProduct(secondUrl);
     }
 }

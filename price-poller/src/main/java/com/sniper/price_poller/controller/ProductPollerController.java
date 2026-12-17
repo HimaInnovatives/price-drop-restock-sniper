@@ -1,9 +1,8 @@
 package com.sniper.price_poller.controller;
 
-import com.sniper.price_poller.dto.ProductResponse;
 import com.sniper.price_poller.service.PricePollingService;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -13,12 +12,18 @@ public class ProductPollerController {
 
     private final PricePollingService pricePollingService;
 
-    public ProductPollerController(PricePollingService pricePollingService) {
+    public ProductPollerController(
+            PricePollingService pricePollingService) {
         this.pricePollingService = pricePollingService;
     }
 
-    @GetMapping("/{id}")
-    public ProductResponse pollProduct(@PathVariable Long id) {
-        return pricePollingService.pollProduct(id);
+    @PostMapping("/poll")
+    public ResponseEntity<String> pollActiveProducts() {
+
+        pricePollingService.pollActiveProducts();
+
+        return ResponseEntity.ok(
+                "Active product polling completed."
+        );
     }
 }

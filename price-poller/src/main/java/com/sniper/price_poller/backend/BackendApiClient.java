@@ -1,18 +1,16 @@
 package com.sniper.price_poller.backend;
 
-import com.sniper.price_poller.dto.BackendProductResponse;
-import com.sniper.price_poller.dto.ProductRegistrationRequest;
-import com.sniper.price_poller.dto.ProductUpdateRequest;
+import com.sniper.price_poller.dto.MonitoringRegistrationResponse;
+import com.sniper.price_poller.dto.ProductObservationRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 import java.util.Arrays;
-import java.util.Optional;
+import java.util.List;
 
 @Service
 public class BackendApiClient {
@@ -31,121 +29,68 @@ public class BackendApiClient {
                 .build();
     }
 
-    public BackendProductResponse registerProduct(
-            ProductRegistrationRequest request) {
+    public List<MonitoringRegistrationResponse>
+    getActiveMonitoringRegistrations() {
 
         try {
 
-            BackendProductResponse response = restClient.post()
-                    .uri("/api/products")
-                    .body(request)
-                    .retrieve()
-                    .body(BackendProductResponse.class);
+            MonitoringRegistrationResponse[] registrations =
+                    restClient.get()
+                            .uri("/api/internal/monitoring/registrations")
+                            .retrieve()
+                            .body(MonitoringRegistrationResponse[].class);
 
-            if (response == null) {
-                throw new IllegalStateException(
-                        "Backend returned an empty registration response.");
+            if (registrations == null) {
+                return List.of();
             }
 
             logger.info(
-                    "Product registered successfully: {}",
-                    request.storeProductId()
+                    "Fetched {} active monitoring registrations from Backend.",
+                    registrations.length
             );
 
-            return response;
-
-        } catch (HttpClientErrorException.Conflict e) {
-
-            logger.info(
-                    "Product already exists. Looking up existing product: {}",
-                    request.storeProductId()
-            );
-
-            return findExistingProduct(request.storeProductId())
-                    .orElseThrow(() -> new IllegalStateException(
-                            "Product registration returned 409, but no existing "
-                                    + "product was found for "
-                                    + request.storeProductId()
-                    ));
+            return Arrays.asList(registrations);
 
         } catch (RestClientException e) {
 
             logger.error(
-                    "Failed to register product {}: {}",
-                    request.storeProductId(),
+                    "Failed to fetch monitoring registrations: {}",
                     e.getMessage()
             );
 
             throw new IllegalStateException(
-                    "Backend product registration failed for "
-                            + request.storeProductId(),
+                    "Unable to fetch active monitoring registrations.",
                     e
             );
         }
     }
 
-    public Optional<BackendProductResponse> findExistingProduct(
-            String storeProductId) {
+    public void submitObservation(ProductObservationRequest request) {
 
         try {
 
-            BackendProductResponse[] products = restClient.get()
-                    .uri("/api/products")
-                    .retrieve()
-                    .body(BackendProductResponse[].class);
-
-            if (products == null) {
-                return Optional.empty();
-            }
-
-            return Arrays.stream(products)
-                    .filter(product ->
-                            storeProductId.equals(product.storeProductId()))
-                    .findFirst();
-
-        } catch (RestClientException e) {
-
-            logger.error(
-                    "Failed to fetch backend products: {}",
-                    e.getMessage()
-            );
-
-            throw new IllegalStateException(
-                    "Unable to fetch existing backend products.",
-                    e
-            );
-        }
-    }
-
-    public void updateProduct(
-            String storeProductId,
-            ProductUpdateRequest request) {
-
-        try {
-
-            restClient.put()
-                    .uri("/api/products/store/{storeProductId}",
-                            storeProductId)
+            restClient.post()
+                    .uri("/api/internal/products/observations")
                     .body(request)
                     .retrieve()
                     .toBodilessEntity();
 
             logger.info(
-                    "Backend product updated successfully: {}",
-                    storeProductId
+                    "Product observation submitted successfully. Backend product ID: {}",
+                    request.productId()
             );
 
         } catch (RestClientException e) {
 
             logger.error(
-                    "Failed to update product {}: {}",
-                    storeProductId,
+                    "Failed to submit observation for Backend product ID {}: {}",
+                    request.productId(),
                     e.getMessage()
             );
 
             throw new IllegalStateException(
-                    "Backend product update failed for "
-                            + storeProductId,
+                    "Backend observation submission failed for product ID "
+                            + request.productId(),
                     e
             );
         }
