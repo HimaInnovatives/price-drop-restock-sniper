@@ -22,7 +22,6 @@ class ProcessedEventTrackerTest {
     @Test
     void duplicateEventShouldReturnFalse() {
         assertTrue(eventTracker.isNewEvent("event-101"));
-
         assertFalse(eventTracker.isNewEvent("event-101"));
     }
 
@@ -34,5 +33,65 @@ class ProcessedEventTrackerTest {
     @Test
     void blankEventIdShouldReturnFalse() {
         assertFalse(eventTracker.isNewEvent(" "));
+    }
+
+    @Test
+    void newDeliveryShouldReturnTrue() {
+        assertTrue(eventTracker.isNewDelivery(
+                "event-101", "user-1", "EMAIL"));
+    }
+
+    @Test
+    void duplicateDeliveryShouldReturnFalse() {
+        assertTrue(eventTracker.isNewDelivery(
+                "event-101", "user-1", "EMAIL"));
+
+        assertFalse(eventTracker.isNewDelivery(
+                "event-101", "user-1", "EMAIL"));
+    }
+
+    @Test
+    void differentUsersShouldHaveIndependentDeliveries() {
+        assertTrue(eventTracker.isNewDelivery(
+                "event-101", "user-1", "EMAIL"));
+
+        assertTrue(eventTracker.isNewDelivery(
+                "event-101", "user-2", "EMAIL"));
+    }
+
+    @Test
+    void differentChannelsShouldHaveIndependentDeliveries() {
+        assertTrue(eventTracker.isNewDelivery(
+                "event-101", "user-1", "EMAIL"));
+
+        assertTrue(eventTracker.isNewDelivery(
+                "event-101", "user-1", "TELEGRAM"));
+    }
+
+    @Test
+    void failedDeliveryShouldAllowRetry() {
+        assertTrue(eventTracker.isNewDelivery(
+                "event-101", "user-1", "EMAIL"));
+
+        eventTracker.markDeliveryFailed(
+                "event-101", "user-1", "EMAIL");
+
+        assertTrue(eventTracker.isNewDelivery(
+                "event-101", "user-1", "EMAIL"));
+    }
+
+    @Test
+    void invalidDeliveryDetailsShouldReturnFalse() {
+        assertFalse(eventTracker.isNewDelivery(
+                null, "user-1", "EMAIL"));
+
+        assertFalse(eventTracker.isNewDelivery(
+                "event-101", null, "EMAIL"));
+
+        assertFalse(eventTracker.isNewDelivery(
+                "event-101", "user-1", null));
+
+        assertFalse(eventTracker.isNewDelivery(
+                " ", "user-1", "EMAIL"));
     }
 }
