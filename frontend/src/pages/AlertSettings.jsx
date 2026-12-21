@@ -9,8 +9,9 @@ function AlertSettings() {
     savedSettings?.emailEnabled ?? true
   );
 
+  // Telegram notifications are disabled by default
   const [telegramEnabled, setTelegramEnabled] = useState(
-    savedSettings?.telegramEnabled ?? true
+    savedSettings?.telegramEnabled ?? false
   );
 
   const handleSave = () => {
@@ -28,7 +29,14 @@ function AlertSettings() {
     <div>
       <h1>Alert Settings</h1>
 
-      <p>Manage how you receive price drop and restock notifications.</p>
+      <p>
+        Manage how you receive price drop and restock notifications.
+      </p>
+
+      <p style={{ color: "orange" }}>
+        Note: These settings are currently saved in your browser
+        using localStorage. Backend synchronization is pending.
+      </p>
 
       <div>
         <h3>Email Notifications</h3>

@@ -1,4 +1,10 @@
-import { BrowserRouter, Routes, Route, Link } from "react-router-dom";
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Link,
+  Navigate,
+} from "react-router-dom";
 
 import Watchlist from "./pages/Watchlist";
 import AddProduct from "./pages/AddProduct";
@@ -8,6 +14,17 @@ import AlertHistory from "./pages/AlertHistory";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 import Dashboard from "./pages/Dashboard";
+
+// Protect pages that require login
+function ProtectedRoute({ children }) {
+  const token = sessionStorage.getItem("token");
+
+  if (!token) {
+    return <Navigate to="/login" replace />;
+  }
+
+  return children;
+}
 
 function App() {
   return (
@@ -27,14 +44,64 @@ function App() {
       <hr />
 
       <Routes>
+        {/* Public routes */}
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
-        <Route path="/dashboard" element={<Dashboard />} />
-        <Route path="/" element={<Watchlist />} />
-        <Route path="/add-product" element={<AddProduct />} />
-        <Route path="/product-details/:id" element={<ProductDetails />} />
-        <Route path="/alert-settings" element={<AlertSettings />} />
-        <Route path="/alert-history" element={<AlertHistory />} />
+
+        {/* Protected routes */}
+        <Route
+          path="/dashboard"
+          element={
+            <ProtectedRoute>
+              <Dashboard />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/"
+          element={
+            <ProtectedRoute>
+              <Watchlist />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/add-product"
+          element={
+            <ProtectedRoute>
+              <AddProduct />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/product-details/:id"
+          element={
+            <ProtectedRoute>
+              <ProductDetails />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/alert-settings"
+          element={
+            <ProtectedRoute>
+              <AlertSettings />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/alert-history"
+          element={
+            <ProtectedRoute>
+              <AlertHistory />
+            </ProtectedRoute>
+          }
+        />
       </Routes>
     </BrowserRouter>
   );

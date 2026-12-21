@@ -2,7 +2,15 @@ function AlertHistory() {
   return (
     <div>
       <h1>Alert History</h1>
-      <p>View your previous price drop and restock notifications.</p>
+
+      <p>
+        View your previous price drop and restock notifications.
+      </p>
+
+      <p style={{ color: "orange" }}>
+        Note: Alert History is currently a frontend placeholder.
+        Backend API integration is pending.
+      </p>
 
       <table border="1" cellPadding="10" cellSpacing="0">
         <thead>
