@@ -10,6 +10,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -46,14 +47,14 @@ class PricePollingServiceTest {
     }
 
     private StoreProductResponse createStoreProduct(
-            double price, boolean inStock) {
+            String price, boolean inStock) {
 
         return new StoreProductResponse(
                 "MOCK_STORE",
                 "MOCK-STORE-1",
                 "http://localhost:8081/store/products/1",
                 "Laptop",
-                price,
+                new BigDecimal(price),
                 "INR",
                 inStock
         );
@@ -80,7 +81,7 @@ class PricePollingServiceTest {
                 createRegistration(3L, url);
 
         StoreProductResponse product =
-                createStoreProduct(48000, true);
+                createStoreProduct("48000.00", true);
 
         when(storeAdapter.supports(url)).thenReturn(true);
         when(storeAdapter.resolveProduct(url)).thenReturn(product);
@@ -101,7 +102,7 @@ class PricePollingServiceTest {
         assertEquals("MOCK_STORE", observation.store());
         assertEquals("MOCK-STORE-1", observation.storeProductId());
         assertEquals(url, observation.productUrl());
-        assertEquals(48000.0, observation.currentPrice());
+        assertEquals(new BigDecimal("48000.00"), observation.currentPrice());
         assertTrue(observation.inStock());
         assertNotNull(observation.observedAt());
 
@@ -115,7 +116,7 @@ class PricePollingServiceTest {
 
         when(storeAdapter.supports(url)).thenReturn(true);
         when(storeAdapter.resolveProduct(url))
-                .thenReturn(createStoreProduct(50000, false));
+                .thenReturn(createStoreProduct("50000.00", false));
 
         pricePollingService.pollRegistration(
                 createRegistration(3L, url)
@@ -127,7 +128,10 @@ class PricePollingServiceTest {
         verify(backendApiClient).submitObservation(captor.capture());
 
         assertFalse(captor.getValue().inStock());
-        assertEquals(50000.0, captor.getValue().currentPrice());
+        assertEquals(
+                new BigDecimal("50000.00"),
+                captor.getValue().currentPrice()
+        );
     }
 
     @Test
@@ -170,7 +174,7 @@ class PricePollingServiceTest {
                         "MOCK-STORE-2",
                         secondUrl,
                         "Mobile",
-                        25000.0,
+                        new BigDecimal("25000.00"),
                         "INR",
                         true
                 );
@@ -217,7 +221,7 @@ class PricePollingServiceTest {
                 );
 
         StoreProductResponse firstProduct =
-                createStoreProduct(30000, true);
+                createStoreProduct("30000.00", true);
 
         StoreProductResponse secondProduct =
                 new StoreProductResponse(
@@ -225,7 +229,7 @@ class PricePollingServiceTest {
                         "MOCK-STORE-2",
                         secondUrl,
                         "Mobile",
-                        25000.0,
+                        new BigDecimal("25000.00"),
                         "INR",
                         true
                 );
@@ -267,13 +271,13 @@ class PricePollingServiceTest {
         StoreProductResponse firstProduct =
                 new StoreProductResponse(
                         "MOCK_STORE", "MOCK-STORE-1", firstUrl,
-                        "Laptop", 55000.0, "INR", true
+                        "Laptop", new BigDecimal("55000.00"), "INR", true
                 );
 
         StoreProductResponse secondProduct =
                 new StoreProductResponse(
                         "MOCK_STORE", "MOCK-STORE-2", secondUrl,
-                        "Mobile", 25000.0, "INR", false
+                        "Mobile", new BigDecimal("25000.00"), "INR", false
                 );
 
         when(backendApiClient.getActiveMonitoringRegistrations())
@@ -299,13 +303,13 @@ class PricePollingServiceTest {
         assertEquals(3L, firstObservation.productId());
         assertEquals("MOCK-STORE-1", firstObservation.storeProductId());
         assertEquals(firstUrl, firstObservation.productUrl());
-        assertEquals(55000.0, firstObservation.currentPrice());
+        assertEquals(new BigDecimal("55000.00"), firstObservation.currentPrice());
         assertTrue(firstObservation.inStock());
 
         assertEquals(4L, secondObservation.productId());
         assertEquals("MOCK-STORE-2", secondObservation.storeProductId());
         assertEquals(secondUrl, secondObservation.productUrl());
-        assertEquals(25000.0, secondObservation.currentPrice());
+        assertEquals(new BigDecimal("25000.00"), secondObservation.currentPrice());
         assertFalse(secondObservation.inStock());
     }
 
@@ -328,7 +332,7 @@ class PricePollingServiceTest {
                         "MOCK-STORE-1",
                         url,
                         "Laptop",
-                        55000.0,
+                        new BigDecimal("55000.00"),
                         "INR",
                         true
                 );

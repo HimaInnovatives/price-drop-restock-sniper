@@ -11,6 +11,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -163,7 +164,7 @@ class BackendApiClientTest {
                         "MOCK_STORE",
                         "MOCK-STORE-1",
                         "http://localhost:8081/store/products/1",
-                        48000.0,
+                        new BigDecimal("48000.00"),
                         true,
                         observedAt
                 );
@@ -182,7 +183,7 @@ class BackendApiClientTest {
                             "store": "MOCK_STORE",
                             "storeProductId": "MOCK-STORE-1",
                             "productUrl": "http://localhost:8081/store/products/1",
-                            "currentPrice": 48000.0,
+                            "currentPrice": 48000.00,
                             "inStock": true,
                             "observedAt": "2026-12-17T07:30:00Z"
                         }
@@ -197,7 +198,9 @@ class BackendApiClientTest {
     }
 
     @Test
-    void shouldThrowExceptionWhenObservationSubmissionFails() {
+    void shouldRetryObservationAfterServerErrorWithSamePayload() {
+
+        Instant observedAt = Instant.parse("2026-12-17T07:30:00Z");
 
         ProductObservationRequest request =
                 new ProductObservationRequest(
@@ -205,7 +208,61 @@ class BackendApiClientTest {
                         "MOCK_STORE",
                         "MOCK-STORE-1",
                         "http://localhost:8081/store/products/1",
-                        48000.0,
+                        new BigDecimal("48000.00"),
+                        true,
+                        observedAt
+                );
+
+        String expectedPayload = """
+                {
+                    "productId": 3,
+                    "store": "MOCK_STORE",
+                    "storeProductId": "MOCK-STORE-1",
+                    "productUrl": "http://localhost:8081/store/products/1",
+                    "currentPrice": 48000.00,
+                    "inStock": true,
+                    "observedAt": "2026-12-17T07:30:00Z"
+                }
+                """;
+
+        server.expect(requestTo(
+                        "http://localhost:8080/api/internal/products/observations"
+                ))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("X-Internal-Service-Key", "test-service-key"))
+                .andExpect(content().json(expectedPayload))
+                .andRespond(withServerError());
+
+        server.expect(requestTo(
+                        "http://localhost:8080/api/internal/products/observations"
+                ))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("X-Internal-Service-Key", "test-service-key"))
+                .andExpect(content().json(expectedPayload))
+                .andRespond(withSuccess());
+
+        assertDoesNotThrow(() ->
+                backendApiClient.submitObservation(request)
+        );
+
+        assertEquals(
+                Instant.parse("2026-12-17T07:30:00Z"),
+                request.observedAt()
+        );
+
+        server.verify();
+    }
+
+    @Test
+    void shouldNotRetryObservationAfterClientError() {
+
+        ProductObservationRequest request =
+                new ProductObservationRequest(
+                        3L,
+                        "MOCK_STORE",
+                        "MOCK-STORE-1",
+                        "http://localhost:8081/store/products/1",
+                        new BigDecimal("48000.00"),
                         true,
                         Instant.parse("2026-12-17T07:30:00Z")
                 );
@@ -215,7 +272,7 @@ class BackendApiClientTest {
                 ))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("X-Internal-Service-Key", "test-service-key"))
-                .andRespond(withServerError());
+                .andRespond(withBadRequest());
 
         assertThrows(
                 IllegalStateException.class,
@@ -223,5 +280,31 @@ class BackendApiClientTest {
         );
 
         server.verify();
+    }
+    @Test
+    void shouldRejectMissingInternalServiceKey() {
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> new BackendApiClient(
+                        RestClient.builder(),
+                        new HttpRetryExecutor(3, Duration.ZERO),
+                        "http://localhost:8080",
+                        null
+                )
+        );
+    }
+    @Test
+    void shouldRejectBlankInternalServiceKey() {
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> new BackendApiClient(
+                        RestClient.builder(),
+                        new HttpRetryExecutor(3, Duration.ZERO),
+                        "http://localhost:8080",
+                        "   "
+                )
+        );
     }
 }

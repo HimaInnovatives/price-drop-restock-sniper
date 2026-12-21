@@ -11,6 +11,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -51,7 +52,7 @@ class MockStoreClientTest {
                         {
                             "id": 1,
                             "name": "Laptop",
-                            "price": 55000.0,
+                            "price": 55000.00,
                             "inStock": true
                         }
                         """,
@@ -64,7 +65,7 @@ class MockStoreClientTest {
         assertNotNull(product);
         assertEquals(1L, product.getId());
         assertEquals("Laptop", product.getName());
-        assertEquals(55000.0, product.getPrice());
+        assertEquals(new BigDecimal("55000.00"), product.getPrice());
         assertTrue(product.isInStock());
 
         server.verify();
@@ -88,7 +89,7 @@ class MockStoreClientTest {
                         {
                             "id": 1,
                             "name": "Laptop",
-                            "price": 55000.0,
+                            "price": 55000.00,
                             "inStock": true
                         }
                         """,
@@ -99,6 +100,7 @@ class MockStoreClientTest {
                 mockStoreClient.getProduct(1L);
 
         assertEquals("Laptop", product.getName());
+        assertEquals(new BigDecimal("55000.00"), product.getPrice());
 
         server.verify();
     }

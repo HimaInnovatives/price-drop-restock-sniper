@@ -1,11 +1,14 @@
+
 package com.sniper.price_poller.dto;
+
+import java.math.BigDecimal;
 
 public record StoreProductResponse(
         String store,
         String storeProductId,
         String productUrl,
         String name,
-        double currentPrice,
+        BigDecimal currentPrice,
         String currency,
         boolean inStock
 ) {

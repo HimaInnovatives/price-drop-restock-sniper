@@ -1,10 +1,13 @@
+
 package com.sniper.price_poller.dto;
+
+import java.math.BigDecimal;
 
 public class ProductResponse {
 
     private Long id;
     private String name;
-    private double price;
+    private BigDecimal price;
     private boolean inStock;
 
     public ProductResponse() {
@@ -26,11 +29,11 @@ public class ProductResponse {
         this.name = name;
     }
 
-    public double getPrice() {
+    public BigDecimal getPrice() {
         return price;
     }
 
-    public void setPrice(double price) {
+    public void setPrice(BigDecimal price) {
         this.price = price;
     }
 

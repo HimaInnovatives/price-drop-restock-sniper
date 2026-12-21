@@ -1,3 +1,4 @@
+
 package com.sniper.price_poller.adapter;
 
 import com.sniper.price_poller.client.MockStoreClient;
@@ -5,6 +6,8 @@ import com.sniper.price_poller.dto.ProductResponse;
 import com.sniper.price_poller.dto.StoreProductResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -56,7 +59,7 @@ class MockStoreAdapterTest {
     @Test
     void shouldResolveProductFromValidUrl() {
         ProductResponse product = createProduct(
-                1L, "Laptop", 55000.0, true
+                1L, "Laptop", "55000.00", true
         );
 
         when(mockStoreClient.getProduct(1L)).thenReturn(product);
@@ -72,7 +75,7 @@ class MockStoreAdapterTest {
                 response.productUrl()
         );
         assertEquals("Laptop", response.name());
-        assertEquals(55000.0, response.currentPrice());
+        assertEquals(new BigDecimal("55000.00"), response.currentPrice());
         assertEquals("INR", response.currency());
         assertTrue(response.inStock());
 
@@ -94,7 +97,7 @@ class MockStoreAdapterTest {
     @Test
     void shouldFetchProductUsingPrefixedStoreProductId() {
         ProductResponse product = createProduct(
-                2L, "Mobile", 25000.0, true
+                2L, "Mobile", "25000.00", true
         );
 
         when(mockStoreClient.getProduct(2L)).thenReturn(product);
@@ -109,7 +112,7 @@ class MockStoreAdapterTest {
                 response.productUrl()
         );
         assertEquals("Mobile", response.name());
-        assertEquals(25000.0, response.currentPrice());
+        assertEquals(new BigDecimal("25000.00"), response.currentPrice());
         assertEquals("INR", response.currency());
         assertTrue(response.inStock());
 
@@ -119,7 +122,7 @@ class MockStoreAdapterTest {
     @Test
     void shouldFetchProductUsingNumericId() {
         ProductResponse product = createProduct(
-                3L, "Headphones", 2000.0, false
+                3L, "Headphones", "2000.00", false
         );
 
         when(mockStoreClient.getProduct(3L)).thenReturn(product);
@@ -128,7 +131,7 @@ class MockStoreAdapterTest {
 
         assertEquals("3", response.storeProductId());
         assertEquals("Headphones", response.name());
-        assertEquals(2000.0, response.currentPrice());
+        assertEquals(new BigDecimal("2000.00"), response.currentPrice());
         assertFalse(response.inStock());
 
         verify(mockStoreClient).getProduct(3L);
@@ -157,13 +160,13 @@ class MockStoreAdapterTest {
     private ProductResponse createProduct(
             Long id,
             String name,
-            double price,
+            String price,
             boolean inStock
     ) {
         ProductResponse product = new ProductResponse();
         product.setId(id);
         product.setName(name);
-        product.setPrice(price);
+        product.setPrice(new BigDecimal(price));
         product.setInStock(inStock);
         return product;
     }

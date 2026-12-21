@@ -1,4 +1,3 @@
-
 package com.sniper.price_poller.backend;
 
 import com.sniper.price_poller.config.HttpRetryExecutor;
@@ -30,6 +29,13 @@ public class BackendApiClient {
             @Value("${backend.api.base-url}") String baseUrl,
             @Value("${backend.api.internal-service-key:}") String internalServiceKey) {
 
+        if (internalServiceKey == null || internalServiceKey.isBlank()) {
+            throw new IllegalStateException(
+                    "Backend internal service key is missing or blank. "
+                            + "Please configure BACKEND_INTERNAL_SERVICE_KEY."
+            );
+        }
+
         this.internalServiceKey = internalServiceKey;
         this.retryExecutor = retryExecutor;
 
@@ -42,11 +48,9 @@ public class BackendApiClient {
     getActiveMonitoringRegistrations() {
 
         try {
-
             return retryExecutor.execute(
                     "Fetching active monitoring registrations",
                     () -> {
-
                         MonitoringRegistrationResponse[] registrations =
                                 restClient.get()
                                         .uri("/api/internal/monitoring/registrations")
@@ -68,7 +72,6 @@ public class BackendApiClient {
             );
 
         } catch (RestClientException e) {
-
             logger.error(
                     "Failed to fetch monitoring registrations: {}",
                     e.getMessage()
@@ -84,26 +87,32 @@ public class BackendApiClient {
     public void submitObservation(ProductObservationRequest request) {
 
         try {
+            retryExecutor.execute(
+                    "Submitting product observation for Backend product ID "
+                            + request.productId(),
+                    () -> {
+                        var response = restClient.post()
+                                .uri("/api/internal/products/observations")
+                                .header("X-Internal-Service-Key", internalServiceKey)
+                                .body(request)
+                                .retrieve()
+                                .toBodilessEntity();
 
-            var response = restClient.post()
-                    .uri("/api/internal/products/observations")
-                    .header("X-Internal-Service-Key", internalServiceKey)
-                    .body(request)
-                    .retrieve()
-                    .toBodilessEntity();
+                        logger.info(
+                                "Product observation submitted successfully. Backend product ID: {}",
+                                request.productId()
+                        );
 
-            logger.info(
-                    "Product observation submitted successfully. Backend product ID: {}",
-                    request.productId()
-            );
+                        logger.info(
+                                "Backend observation POST response status: {}",
+                                response.getStatusCode()
+                        );
 
-            logger.info(
-                    "Backend observation POST response status: {}",
-                    response.getStatusCode()
+                        return response;
+                    }
             );
 
         } catch (RestClientException e) {
-
             logger.error(
                     "Failed to submit observation for Backend product ID {}: {}",
                     request.productId(),

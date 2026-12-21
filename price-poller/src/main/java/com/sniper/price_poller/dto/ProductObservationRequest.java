@@ -1,5 +1,7 @@
+
 package com.sniper.price_poller.dto;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 
 public record ProductObservationRequest(
@@ -7,7 +9,7 @@ public record ProductObservationRequest(
         String store,
         String storeProductId,
         String productUrl,
-        double currentPrice,
+        BigDecimal currentPrice,
         boolean inStock,
         Instant observedAt
 ) {
