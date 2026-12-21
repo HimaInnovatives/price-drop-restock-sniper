@@ -1,7 +1,45 @@
+import { useState } from "react";
+import api from "../services/api";
+
 function Login() {
-  const handleLogin = (e) => {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const handleLogin = async (e) => {
     e.preventDefault();
-    alert("Login backend integration is pending.");
+
+    setError("");
+    setLoading(true);
+
+    try {
+      const response = await api.post("/api/auth/login", {
+        email,
+        password,
+      });
+
+      const data = response.data;
+
+      sessionStorage.setItem("token", data.token);
+      sessionStorage.setItem(
+        "user",
+        JSON.stringify({
+          userId: data.userId,
+          name: data.name,
+          email: data.email,
+        })
+      );
+
+      window.location.href = "/dashboard";
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          "Login failed. Please check your email and password."
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -16,6 +54,8 @@ function Login() {
           <input
             type="email"
             placeholder="Enter your email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
             required
           />
         </div>
@@ -28,14 +68,20 @@ function Login() {
           <input
             type="password"
             placeholder="Enter your password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
             required
           />
         </div>
 
         <br />
 
-        <button type="submit">Login</button>
+        <button type="submit" disabled={loading}>
+          {loading ? "Logging in..." : "Login"}
+        </button>
       </form>
+
+      {error && <p style={{ color: "red" }}>{error}</p>}
     </div>
   );
 }

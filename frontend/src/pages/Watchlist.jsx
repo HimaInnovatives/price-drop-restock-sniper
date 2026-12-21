@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { getAllProducts } from "../services/productService";
+import { getWatchlist } from "../services/watchlistService";
 
 function Watchlist() {
   const [products, setProducts] = useState([]);
@@ -8,42 +8,27 @@ function Watchlist() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const fetchProducts = async () => {
-      // Read temporarily tracked products from localStorage
-      let localProducts = [];
-
+    const fetchWatchlist = async () => {
       try {
-        localProducts = JSON.parse(
-          localStorage.getItem("trackedProducts") || "[]"
-        );
-      } catch {
-        localProducts = [];
-      }
+        const data = await getWatchlist();
 
-      try {
-        const data = await getAllProducts();
-
-        const backendProducts = Array.isArray(data) ? data : [];
-
-        setProducts([...localProducts, ...backendProducts]);
+        setProducts(Array.isArray(data) ? data : []);
       } catch (err) {
-        setProducts(localProducts);
+        console.error("Watchlist API error:", err);
 
-        if (localProducts.length === 0) {
-          setError(
-            "Unable to load products. Please check the backend connection."
-          );
-        }
+        setError(
+          "Unable to load your watchlist. Please check your login and backend connection."
+        );
       } finally {
         setLoading(false);
       }
     };
 
-    fetchProducts();
+    fetchWatchlist();
   }, []);
 
   if (loading) {
-    return <p>Loading products...</p>;
+    return <p>Loading watchlist...</p>;
   }
 
   return (
@@ -54,14 +39,14 @@ function Watchlist() {
 
       {error && <p style={{ color: "red" }}>{error}</p>}
 
-      {products.length === 0 ? (
+      {products.length === 0 && !error ? (
         <p>No products found in your watchlist.</p>
       ) : (
         products.map((product) => (
           <div key={product.id}>
-            <h3>{product.name}</h3>
+            <h3>{product.productName}</h3>
 
-            <p>Retailer: {product.retailer || "Not available"}</p>
+            <p>Store Product ID: {product.storeProductId || "Not available"}</p>
 
             <p>
               Current Price: ₹
@@ -69,40 +54,34 @@ function Watchlist() {
             </p>
 
             <p>
-              Minimum Price: ₹{product.minPrice || "Not set"}
+              Minimum Price: ₹
+              {product.minPrice ?? "Not set"}
             </p>
 
             <p>
-              Maximum Price: ₹{product.maxPrice || "Not set"}
+              Maximum Price: ₹
+              {product.maxPrice ?? "Not set"}
             </p>
 
             <p>
-              Stock Status:{" "}
-              {product.inStock ? "In Stock" : "Out of Stock"}
+              Stock Status: {product.inStock ? "In Stock" : "Out of Stock"}
             </p>
 
             <p>
-              Price-drop notifications:{" "}
-              {product.priceDropEnabled ? "Yes" : "No"}
+              Price-drop notifications: {product.notifyDrop ? "Yes" : "No"}
             </p>
 
             <p>
-              Restock notifications:{" "}
-              {product.restockEnabled ? "Yes" : "No"}
+              Restock notifications: {product.notifyRestock ? "Yes" : "No"}
             </p>
 
             <p>
-              Monitoring Scope:{" "}
-              {product.monitoringScope === "all"
-                ? "All supported retailers"
-                : "Original retailer only"}
+              Entry Status: {product.active ? "Active" : "Inactive"}
             </p>
 
-            {product.id && !String(product.id).startsWith("local-") && (
-              <Link to={`/product-details/${product.id}`}>
-                View Details
-              </Link>
-            )}
+            <Link to={`/product-details/${product.productId}`}>
+              View Product Details
+            </Link>
 
             <hr />
           </div>

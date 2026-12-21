@@ -1,8 +1,8 @@
 import { useState } from "react";
+import { addToWatchlist } from "../services/watchlistService";
 
 function AddProduct() {
   const [productUrl, setProductUrl] = useState("");
-  const [loading, setLoading] = useState(false);
   const [product, setProduct] = useState(null);
 
   const [minPrice, setMinPrice] = useState("");
@@ -13,6 +13,8 @@ function AddProduct() {
 
   const [monitoringScope, setMonitoringScope] = useState("original");
 
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -23,10 +25,8 @@ function AddProduct() {
     setMessage("");
     setProduct(null);
 
-    let url;
-
     try {
-      url = new URL(productUrl.trim());
+      const url = new URL(productUrl.trim());
 
       if (!["http:", "https:"].includes(url.protocol)) {
         throw new Error();
@@ -38,25 +38,21 @@ function AddProduct() {
 
     setLoading(true);
 
+    // Waiting for the backend URL-resolution API contract.
     setTimeout(() => {
-      setProduct({
-        name: "Sample Headphones",
-        retailer: url.hostname.replace("www.", ""),
-        currentPrice: 1999,
-        inStock: true,
-        url: productUrl.trim(),
-      });
-
       setLoading(false);
-    }, 1200);
+      setError(
+        "Product URL resolution is not available yet. Waiting for the backend API."
+      );
+    }, 500);
   };
 
-  const handleTrackProduct = () => {
+  const handleTrackProduct = async () => {
     setError("");
     setMessage("");
 
-    if (!product) {
-      setError("Please fetch a product first.");
+    if (!product || !product.productId) {
+      setError("A valid product preview is required before tracking.");
       return;
     }
 
@@ -70,7 +66,7 @@ function AddProduct() {
       Number(maxPrice) <= 0 ||
       Number(minPrice) > Number(maxPrice)
     ) {
-      setError("Enter valid prices.");
+      setError("Enter valid prices. Minimum price must not exceed maximum price.");
       return;
     }
 
@@ -79,42 +75,38 @@ function AddProduct() {
       return;
     }
 
-    const trackedProduct = {
-      id: `local-${Date.now()}`,
-      name: product.name,
-      retailer: product.retailer,
-      currentPrice: product.currentPrice,
-      inStock: product.inStock,
-      url: product.url,
+    const watchlistData = {
+      productId: Number(product.productId),
       minPrice: Number(minPrice),
       maxPrice: Number(maxPrice),
-      priceDropEnabled,
-      restockEnabled,
-      monitoringScope,
+      notifyDrop: priceDropEnabled,
+      notifyRestock: restockEnabled,
     };
 
     try {
-      const existingProducts = JSON.parse(
-        localStorage.getItem("trackedProducts") || "[]"
-      );
+      setSaving(true);
 
-      existingProducts.push(trackedProduct);
-
-      localStorage.setItem(
-        "trackedProducts",
-        JSON.stringify(existingProducts)
-      );
+      await addToWatchlist(watchlistData);
 
       setMessage("Product added to your Watchlist successfully!");
-    } catch {
-      setError("Unable to save product in browser storage.");
+      setProduct(null);
+      setProductUrl("");
+      setMinPrice("");
+      setMaxPrice("");
+    } catch (err) {
+      console.error("Add to watchlist error:", err);
+      setError(
+        err.response?.data?.message ||
+          "Unable to add product to your Watchlist."
+      );
+    } finally {
+      setSaving(false);
     }
   };
 
   return (
     <div>
       <h1>Add Product</h1>
-
       <p>Paste an e-commerce product URL to start tracking.</p>
 
       <form onSubmit={handleFetchProduct}>
@@ -137,23 +129,15 @@ function AddProduct() {
       {product && (
         <div>
           <hr />
-
           <h2>Product Preview</h2>
           <h3>{product.name}</h3>
-
           <p>Retailer: {product.retailer}</p>
           <p>Current Price: ₹{product.currentPrice}</p>
-          <p>Stock Status: {product.inStock ? "In Stock" : "Out of Stock"}</p>
-
           <p>
-            Product URL:{" "}
-            <a href={product.url} target="_blank" rel="noreferrer">
-              View Product
-            </a>
+            Stock Status: {product.inStock ? "In Stock" : "Out of Stock"}
           </p>
 
           <hr />
-
           <h2>Price Range Settings</h2>
 
           <label>Minimum Price (₹)</label>
@@ -161,10 +145,8 @@ function AddProduct() {
           <input
             type="number"
             min="0.01"
-            step="0.01"
             value={minPrice}
             onChange={(e) => setMinPrice(e.target.value)}
-            placeholder="Enter minimum price"
           />
 
           <br /><br />
@@ -174,14 +156,11 @@ function AddProduct() {
           <input
             type="number"
             min="0.01"
-            step="0.01"
             value={maxPrice}
             onChange={(e) => setMaxPrice(e.target.value)}
-            placeholder="Enter maximum price"
           />
 
           <hr />
-
           <h2>Notification Preferences</h2>
 
           <label>
@@ -190,7 +169,7 @@ function AddProduct() {
               checked={priceDropEnabled}
               onChange={(e) => setPriceDropEnabled(e.target.checked)}
             />
-            Price-drop notifications: Yes/No
+            Price-drop notifications
           </label>
 
           <br />
@@ -201,11 +180,10 @@ function AddProduct() {
               checked={restockEnabled}
               onChange={(e) => setRestockEnabled(e.target.checked)}
             />
-            Restock notifications: Yes/No
+            Restock notifications
           </label>
 
           <hr />
-
           <h2>Product Monitoring Scope</h2>
 
           <label>
@@ -234,8 +212,12 @@ function AddProduct() {
 
           <br /><br />
 
-          <button type="button" onClick={handleTrackProduct}>
-            Track Product
+          <button
+            type="button"
+            onClick={handleTrackProduct}
+            disabled={saving}
+          >
+            {saving ? "Adding Product..." : "Track Product"}
           </button>
         </div>
       )}
