@@ -1,3 +1,4 @@
+
 package com.sniper.price_poller.service;
 
 import com.sniper.price_poller.adapter.StoreAdapter;
@@ -24,6 +25,8 @@ class PricePollingServiceTest {
     void setUp() {
         backendApiClient = mock(BackendApiClient.class);
         storeAdapter = mock(StoreAdapter.class);
+
+        when(storeAdapter.getStoreName()).thenReturn("MOCK_STORE");
 
         pricePollingService = new PricePollingService(
                 backendApiClient,
@@ -154,7 +157,23 @@ class PricePollingServiceTest {
                 createRegistration(3L, firstUrl);
 
         MonitoringRegistrationResponse second =
-                createRegistration(4L, secondUrl);
+                new MonitoringRegistrationResponse(
+                        4L,
+                        "MOCK_STORE",
+                        "MOCK-STORE-2",
+                        secondUrl
+                );
+
+        StoreProductResponse secondProduct =
+                new StoreProductResponse(
+                        "MOCK_STORE",
+                        "MOCK-STORE-2",
+                        secondUrl,
+                        "Mobile",
+                        25000.0,
+                        "INR",
+                        true
+                );
 
         when(backendApiClient.getActiveMonitoringRegistrations())
                 .thenReturn(List.of(first, second));
@@ -166,15 +185,18 @@ class PricePollingServiceTest {
                 .thenThrow(new RuntimeException("Mock Store unavailable"));
 
         when(storeAdapter.resolveProduct(secondUrl))
-                .thenReturn(createStoreProduct(25000, true));
+                .thenReturn(secondProduct);
 
         pricePollingService.pollActiveProducts();
 
         verify(backendApiClient).submitObservation(
                 argThat(observation ->
                         observation.productId().equals(4L)
+                                && observation.storeProductId().equals("MOCK-STORE-2")
                 )
         );
+
+        verify(backendApiClient, times(1)).submitObservation(any());
     }
 
     @Test
@@ -183,20 +205,142 @@ class PricePollingServiceTest {
         String firstUrl = "http://localhost:8081/store/products/1";
         String secondUrl = "http://localhost:8081/store/products/2";
 
+        MonitoringRegistrationResponse first =
+                createRegistration(3L, firstUrl);
+
+        MonitoringRegistrationResponse second =
+                new MonitoringRegistrationResponse(
+                        4L,
+                        "MOCK_STORE",
+                        "MOCK-STORE-2",
+                        secondUrl
+                );
+
+        StoreProductResponse firstProduct =
+                createStoreProduct(30000, true);
+
+        StoreProductResponse secondProduct =
+                new StoreProductResponse(
+                        "MOCK_STORE",
+                        "MOCK-STORE-2",
+                        secondUrl,
+                        "Mobile",
+                        25000.0,
+                        "INR",
+                        true
+                );
+
         when(backendApiClient.getActiveMonitoringRegistrations())
-                .thenReturn(List.of(
-                        createRegistration(3L, firstUrl),
-                        createRegistration(4L, secondUrl)
-                ));
+                .thenReturn(List.of(first, second));
 
         when(storeAdapter.supports(anyString())).thenReturn(true);
-        when(storeAdapter.resolveProduct(anyString()))
-                .thenReturn(createStoreProduct(30000, true));
+
+        when(storeAdapter.resolveProduct(firstUrl))
+                .thenReturn(firstProduct);
+
+        when(storeAdapter.resolveProduct(secondUrl))
+                .thenReturn(secondProduct);
 
         pricePollingService.pollActiveProducts();
 
         verify(backendApiClient, times(2)).submitObservation(any());
         verify(storeAdapter).resolveProduct(firstUrl);
         verify(storeAdapter).resolveProduct(secondUrl);
+    }
+
+    @Test
+    void shouldPreserveDistinctRetailerListingIdentityForMultipleProducts() {
+
+        String firstUrl = "http://localhost:8081/store/products/1";
+        String secondUrl = "http://localhost:8081/store/products/2";
+
+        MonitoringRegistrationResponse first =
+                new MonitoringRegistrationResponse(
+                        3L, "MOCK_STORE", "MOCK-STORE-1", firstUrl
+                );
+
+        MonitoringRegistrationResponse second =
+                new MonitoringRegistrationResponse(
+                        4L, "MOCK_STORE", "MOCK-STORE-2", secondUrl
+                );
+
+        StoreProductResponse firstProduct =
+                new StoreProductResponse(
+                        "MOCK_STORE", "MOCK-STORE-1", firstUrl,
+                        "Laptop", 55000.0, "INR", true
+                );
+
+        StoreProductResponse secondProduct =
+                new StoreProductResponse(
+                        "MOCK_STORE", "MOCK-STORE-2", secondUrl,
+                        "Mobile", 25000.0, "INR", false
+                );
+
+        when(backendApiClient.getActiveMonitoringRegistrations())
+                .thenReturn(List.of(first, second));
+
+        when(storeAdapter.supports(anyString())).thenReturn(true);
+
+        when(storeAdapter.resolveProduct(firstUrl)).thenReturn(firstProduct);
+        when(storeAdapter.resolveProduct(secondUrl)).thenReturn(secondProduct);
+
+        pricePollingService.pollActiveProducts();
+
+        ArgumentCaptor<ProductObservationRequest> captor =
+                ArgumentCaptor.forClass(ProductObservationRequest.class);
+
+        verify(backendApiClient, times(2)).submitObservation(captor.capture());
+
+        List<ProductObservationRequest> observations = captor.getAllValues();
+
+        ProductObservationRequest firstObservation = observations.get(0);
+        ProductObservationRequest secondObservation = observations.get(1);
+
+        assertEquals(3L, firstObservation.productId());
+        assertEquals("MOCK-STORE-1", firstObservation.storeProductId());
+        assertEquals(firstUrl, firstObservation.productUrl());
+        assertEquals(55000.0, firstObservation.currentPrice());
+        assertTrue(firstObservation.inStock());
+
+        assertEquals(4L, secondObservation.productId());
+        assertEquals("MOCK-STORE-2", secondObservation.storeProductId());
+        assertEquals(secondUrl, secondObservation.productUrl());
+        assertEquals(25000.0, secondObservation.currentPrice());
+        assertFalse(secondObservation.inStock());
+    }
+
+    @Test
+    void shouldRejectMismatchedRetailerListingIdentity() {
+
+        String url = "http://localhost:8081/store/products/2";
+
+        MonitoringRegistrationResponse registration =
+                new MonitoringRegistrationResponse(
+                        4L,
+                        "MOCK_STORE",
+                        "MOCK-STORE-2",
+                        url
+                );
+
+        StoreProductResponse incorrectProduct =
+                new StoreProductResponse(
+                        "MOCK_STORE",
+                        "MOCK-STORE-1",
+                        url,
+                        "Laptop",
+                        55000.0,
+                        "INR",
+                        true
+                );
+
+        when(storeAdapter.supports(url)).thenReturn(true);
+        when(storeAdapter.resolveProduct(url)).thenReturn(incorrectProduct);
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> pricePollingService.pollRegistration(registration)
+        );
+
+        verify(backendApiClient, never()).submitObservation(any());
     }
 }

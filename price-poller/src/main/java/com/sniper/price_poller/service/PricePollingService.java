@@ -8,6 +8,7 @@ import com.sniper.price_poller.dto.StoreProductResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import java.util.Objects;
 
 import java.time.Instant;
 import java.util.List;
@@ -79,6 +80,7 @@ public class PricePollingService {
 
         StoreProductResponse product =
                 adapter.resolveProduct(registration.productUrl());
+validateListingIdentity(registration, adapter, product);
 
         ProductObservationRequest observation =
                 new ProductObservationRequest(
@@ -100,5 +102,25 @@ public class PricePollingService {
                 product.currentPrice(),
                 product.inStock()
         );
+    }
+    private void validateListingIdentity(
+            MonitoringRegistrationResponse registration,
+            StoreAdapter adapter,
+            StoreProductResponse product) {
+
+        if (!Objects.equals(registration.store(), adapter.getStoreName())
+                || !Objects.equals(registration.store(), product.store())
+                || !Objects.equals(
+                        registration.storeProductId(),
+                        product.storeProductId())
+                || !Objects.equals(
+                        registration.productUrl(),
+                        product.productUrl())) {
+
+            throw new IllegalStateException(
+                    "Retailer listing identity mismatch for Backend product ID: "
+                            + registration.productId()
+            );
+        }
     }
 }

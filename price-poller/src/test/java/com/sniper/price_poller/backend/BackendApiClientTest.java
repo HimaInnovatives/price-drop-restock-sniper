@@ -1,5 +1,7 @@
+
 package com.sniper.price_poller.backend;
 
+import com.sniper.price_poller.config.HttpRetryExecutor;
 import com.sniper.price_poller.dto.MonitoringRegistrationResponse;
 import com.sniper.price_poller.dto.ProductObservationRequest;
 import org.junit.jupiter.api.BeforeEach;
@@ -9,6 +11,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
@@ -23,13 +26,19 @@ class BackendApiClientTest {
 
     @BeforeEach
     void setUp() {
+
         RestClient.Builder builder = RestClient.builder();
 
         server = MockRestServiceServer.bindTo(builder).build();
 
+        HttpRetryExecutor retryExecutor =
+                new HttpRetryExecutor(3, Duration.ZERO);
+
         backendApiClient = new BackendApiClient(
                 builder,
-                "http://localhost:8080"
+                retryExecutor,
+                "http://localhost:8080",
+                "test-service-key"
         );
     }
 
@@ -51,6 +60,7 @@ class BackendApiClientTest {
                         "http://localhost:8080/api/internal/monitoring/registrations"
                 ))
                 .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Internal-Service-Key", "test-service-key"))
                 .andRespond(withSuccess(
                         responseJson,
                         MediaType.APPLICATION_JSON
@@ -78,6 +88,7 @@ class BackendApiClientTest {
                         "http://localhost:8080/api/internal/monitoring/registrations"
                 ))
                 .andExpect(method(HttpMethod.GET))
+                .andExpect(header("X-Internal-Service-Key", "test-service-key"))
                 .andRespond(withSuccess(
                         "[]",
                         MediaType.APPLICATION_JSON
@@ -94,16 +105,49 @@ class BackendApiClientTest {
     @Test
     void shouldThrowExceptionWhenFetchingRegistrationsFails() {
 
+        for (int attempt = 0; attempt < 3; attempt++) {
+
+            server.expect(requestTo(
+                            "http://localhost:8080/api/internal/monitoring/registrations"
+                    ))
+                    .andExpect(method(HttpMethod.GET))
+                    .andExpect(header(
+                            "X-Internal-Service-Key",
+                            "test-service-key"
+                    ))
+                    .andRespond(withServerError());
+        }
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> backendApiClient.getActiveMonitoringRegistrations()
+        );
+
+        server.verify();
+    }
+
+    @Test
+    void shouldRetryRegistrationRequestAfterServerError() {
+
         server.expect(requestTo(
                         "http://localhost:8080/api/internal/monitoring/registrations"
                 ))
                 .andExpect(method(HttpMethod.GET))
                 .andRespond(withServerError());
 
-        assertThrows(
-                IllegalStateException.class,
-                () -> backendApiClient.getActiveMonitoringRegistrations()
-        );
+        server.expect(requestTo(
+                        "http://localhost:8080/api/internal/monitoring/registrations"
+                ))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(
+                        "[]",
+                        MediaType.APPLICATION_JSON
+                ));
+
+        List<MonitoringRegistrationResponse> registrations =
+                backendApiClient.getActiveMonitoringRegistrations();
+
+        assertTrue(registrations.isEmpty());
 
         server.verify();
     }
@@ -128,6 +172,7 @@ class BackendApiClientTest {
                         "http://localhost:8080/api/internal/products/observations"
                 ))
                 .andExpect(method(HttpMethod.POST))
+                .andExpect(header("X-Internal-Service-Key", "test-service-key"))
                 .andExpect(content().contentTypeCompatibleWith(
                         MediaType.APPLICATION_JSON
                 ))
@@ -169,6 +214,7 @@ class BackendApiClientTest {
                         "http://localhost:8080/api/internal/products/observations"
                 ))
                 .andExpect(method(HttpMethod.POST))
+                .andExpect(header("X-Internal-Service-Key", "test-service-key"))
                 .andRespond(withServerError());
 
         assertThrows(

@@ -1,5 +1,7 @@
+
 package com.sniper.price_poller.backend;
 
+import com.sniper.price_poller.config.HttpRetryExecutor;
 import com.sniper.price_poller.dto.MonitoringRegistrationResponse;
 import com.sniper.price_poller.dto.ProductObservationRequest;
 import org.slf4j.Logger;
@@ -19,12 +21,19 @@ public class BackendApiClient {
             LoggerFactory.getLogger(BackendApiClient.class);
 
     private final RestClient restClient;
+    private final String internalServiceKey;
+    private final HttpRetryExecutor retryExecutor;
 
     public BackendApiClient(
             RestClient.Builder builder,
-            @Value("${backend.api.base-url}") String baseUrl) {
+            HttpRetryExecutor retryExecutor,
+            @Value("${backend.api.base-url}") String baseUrl,
+            @Value("${backend.api.internal-service-key:}") String internalServiceKey) {
 
-        this.restClient = builder
+        this.internalServiceKey = internalServiceKey;
+        this.retryExecutor = retryExecutor;
+
+        this.restClient = builder.clone()
                 .baseUrl(baseUrl)
                 .build();
     }
@@ -34,22 +43,29 @@ public class BackendApiClient {
 
         try {
 
-            MonitoringRegistrationResponse[] registrations =
-                    restClient.get()
-                            .uri("/api/internal/monitoring/registrations")
-                            .retrieve()
-                            .body(MonitoringRegistrationResponse[].class);
+            return retryExecutor.execute(
+                    "Fetching active monitoring registrations",
+                    () -> {
 
-            if (registrations == null) {
-                return List.of();
-            }
+                        MonitoringRegistrationResponse[] registrations =
+                                restClient.get()
+                                        .uri("/api/internal/monitoring/registrations")
+                                        .header("X-Internal-Service-Key", internalServiceKey)
+                                        .retrieve()
+                                        .body(MonitoringRegistrationResponse[].class);
 
-            logger.info(
-                    "Fetched {} active monitoring registrations from Backend.",
-                    registrations.length
+                        if (registrations == null) {
+                            return List.of();
+                        }
+
+                        logger.info(
+                                "Fetched {} active monitoring registrations from Backend.",
+                                registrations.length
+                        );
+
+                        return Arrays.asList(registrations);
+                    }
             );
-
-            return Arrays.asList(registrations);
 
         } catch (RestClientException e) {
 
@@ -69,8 +85,9 @@ public class BackendApiClient {
 
         try {
 
-            restClient.post()
+            var response = restClient.post()
                     .uri("/api/internal/products/observations")
+                    .header("X-Internal-Service-Key", internalServiceKey)
                     .body(request)
                     .retrieve()
                     .toBodilessEntity();
@@ -78,6 +95,11 @@ public class BackendApiClient {
             logger.info(
                     "Product observation submitted successfully. Backend product ID: {}",
                     request.productId()
+            );
+
+            logger.info(
+                    "Backend observation POST response status: {}",
+                    response.getStatusCode()
             );
 
         } catch (RestClientException e) {

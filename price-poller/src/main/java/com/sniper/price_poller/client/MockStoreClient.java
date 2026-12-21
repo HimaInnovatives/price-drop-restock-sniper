@@ -1,5 +1,7 @@
+
 package com.sniper.price_poller.client;
 
+import com.sniper.price_poller.config.HttpRetryExecutor;
 import com.sniper.price_poller.dto.ProductResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,11 +17,16 @@ public class MockStoreClient {
             LoggerFactory.getLogger(MockStoreClient.class);
 
     private final RestClient restClient;
+    private final HttpRetryExecutor retryExecutor;
 
     public MockStoreClient(
+            RestClient.Builder builder,
+            HttpRetryExecutor retryExecutor,
             @Value("${mock.store.base-url}") String baseUrl) {
 
-        this.restClient = RestClient.builder()
+        this.retryExecutor = retryExecutor;
+
+        this.restClient = builder.clone()
                 .baseUrl(baseUrl)
                 .build();
     }
@@ -28,18 +35,24 @@ public class MockStoreClient {
 
         try {
 
-            ProductResponse product = restClient.get()
-                    .uri("/store/products/{id}", productId)
-                    .retrieve()
-                    .body(ProductResponse.class);
+            return retryExecutor.execute(
+                    "Fetching Mock Store product ID " + productId,
+                    () -> {
 
-            if (product == null) {
-                throw new IllegalStateException(
-                        "Mock Store returned an empty response for product ID: "
-                                + productId);
-            }
+                        ProductResponse product = restClient.get()
+                                .uri("/store/products/{id}", productId)
+                                .retrieve()
+                                .body(ProductResponse.class);
 
-            return product;
+                        if (product == null) {
+                            throw new IllegalStateException(
+                                    "Mock Store returned an empty response for product ID: "
+                                            + productId);
+                        }
+
+                        return product;
+                    }
+            );
 
         } catch (RestClientException e) {
 
