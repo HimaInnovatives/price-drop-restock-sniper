@@ -1,8 +1,10 @@
+
 package com.sniper.notification.service;
 
 import com.sniper.notification.model.Subscriber;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -36,9 +38,10 @@ public class RestockProcessingService {
                 || !Boolean.FALSE.equals(previousInStock)
                 || !Boolean.TRUE.equals(currentInStock)) {
 
-            System.out.println("Invalid restock event or no stock transition. Processing skipped.");
             return;
         }
+
+        List<RuntimeException> failures = new ArrayList<>();
 
         for (Subscriber subscriber : subscribers) {
 
@@ -53,19 +56,38 @@ public class RestockProcessingService {
             String message = "Product is back in stock!\n"
                     + "Product: " + productName;
 
+            // Attempt EMAIL independently.
             if (Boolean.TRUE.equals(subscriber.getEmailEnabled())
                     && subscriber.getEmail() != null
                     && !subscriber.getEmail().isBlank()) {
 
-                sendEmail(eventId, subscriber, subject, message);
+                try {
+                    sendEmail(eventId, subscriber, subject, message);
+                } catch (RuntimeException e) {
+                    failures.add(e);
+                }
             }
 
+            // Attempt TELEGRAM even if EMAIL failed.
             if (Boolean.TRUE.equals(subscriber.getTelegramEnabled())
                     && subscriber.getTelegramChatId() != null
                     && !subscriber.getTelegramChatId().isBlank()) {
 
-                sendTelegram(eventId, subscriber, message);
+                try {
+                    sendTelegram(eventId, subscriber, message);
+                } catch (RuntimeException e) {
+                    failures.add(e);
+                }
             }
+        }
+
+        if (!failures.isEmpty()) {
+            RuntimeException exception = new RuntimeException(
+                    "One or more restock notification deliveries failed");
+
+            failures.forEach(exception::addSuppressed);
+
+            throw exception;
         }
     }
 
@@ -78,7 +100,6 @@ public class RestockProcessingService {
         String userId = String.valueOf(subscriber.getUserId());
 
         if (!eventTracker.isNewDelivery(eventId, userId, "EMAIL")) {
-            System.out.println("Duplicate restock email skipped for: " + userId);
             return;
         }
 
@@ -88,8 +109,9 @@ public class RestockProcessingService {
 
         } catch (Exception e) {
             eventTracker.markDeliveryFailed(eventId, userId, "EMAIL");
-            System.err.println("Restock email failed for " + userId
-                    + ": " + e.getMessage());
+
+            throw new RuntimeException(
+                    "Restock email delivery failed for user " + userId, e);
         }
     }
 
@@ -101,7 +123,6 @@ public class RestockProcessingService {
         String userId = String.valueOf(subscriber.getUserId());
 
         if (!eventTracker.isNewDelivery(eventId, userId, "TELEGRAM")) {
-            System.out.println("Duplicate restock Telegram skipped for: " + userId);
             return;
         }
 
@@ -111,9 +132,9 @@ public class RestockProcessingService {
 
         } catch (Exception e) {
             eventTracker.markDeliveryFailed(eventId, userId, "TELEGRAM");
-            System.err.println("Restock Telegram failed for " + userId
-                    + ": " + e.getMessage());
+
+            throw new RuntimeException(
+                    "Restock Telegram delivery failed for user " + userId, e);
         }
     }
 }
-

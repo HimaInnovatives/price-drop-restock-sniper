@@ -3,8 +3,6 @@ package com.sniper.notification.service;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpEntity;
-import org.springframework.http.ResponseEntity;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.RestTemplate;
 import org.mockito.ArgumentCaptor;
 
@@ -26,14 +24,10 @@ class TelegramNotificationServiceTest {
     @BeforeEach
     void setUp() {
         restTemplate = mock(RestTemplate.class);
-        telegramService = new TelegramNotificationService();
 
-        ReflectionTestUtils.setField(
-                telegramService, "botToken", botToken
-        );
-
-        ReflectionTestUtils.setField(
-                telegramService, "restTemplate", restTemplate
+        telegramService = new TelegramNotificationService(
+                botToken,
+                restTemplate
         );
     }
 
@@ -43,21 +37,21 @@ class TelegramNotificationServiceTest {
         String expectedUrl =
                 "https://api.telegram.org/bot" + botToken + "/sendMessage";
 
-        when(restTemplate.postForEntity(
+        when(restTemplate.postForObject(
                 eq(expectedUrl),
                 any(HttpEntity.class),
-                eq(String.class)
-        )).thenReturn(ResponseEntity.ok("{\"ok\":true}"));
+                eq(Map.class)
+        )).thenReturn(Map.of("ok", true));
 
         telegramService.sendNotification(chatId, message);
 
         ArgumentCaptor<HttpEntity> captor =
                 ArgumentCaptor.forClass(HttpEntity.class);
 
-        verify(restTemplate).postForEntity(
+        verify(restTemplate).postForObject(
                 eq(expectedUrl),
                 captor.capture(),
-                eq(String.class)
+                eq(Map.class)
         );
 
         Map<?, ?> requestBody =
@@ -68,15 +62,15 @@ class TelegramNotificationServiceTest {
     }
 
     @Test
-    void sendNotificationShouldThrowExceptionWhenTelegramFails() {
+    void sendNotificationShouldThrowExceptionWhenTelegramRequestFails() {
 
         String expectedUrl =
                 "https://api.telegram.org/bot" + botToken + "/sendMessage";
 
-        when(restTemplate.postForEntity(
+        when(restTemplate.postForObject(
                 eq(expectedUrl),
                 any(HttpEntity.class),
-                eq(String.class)
+                eq(Map.class)
         )).thenThrow(new RuntimeException("Mock Telegram failure"));
 
         RuntimeException exception = assertThrows(
@@ -88,11 +82,50 @@ class TelegramNotificationServiceTest {
                 "Failed to send Telegram notification",
                 exception.getMessage()
         );
+    }
 
-        verify(restTemplate).postForEntity(
+    @Test
+    void sendNotificationShouldThrowExceptionWhenTelegramRejectsMessage() {
+
+        String expectedUrl =
+                "https://api.telegram.org/bot" + botToken + "/sendMessage";
+
+        when(restTemplate.postForObject(
                 eq(expectedUrl),
                 any(HttpEntity.class),
-                eq(String.class)
+                eq(Map.class)
+        )).thenReturn(Map.of("ok", false));
+
+        RuntimeException exception = assertThrows(
+                RuntimeException.class,
+                () -> telegramService.sendNotification(chatId, message)
         );
+
+        assertEquals(
+                "Failed to send Telegram notification",
+                exception.getMessage()
+        );
+    }
+
+    @Test
+    void sendNotificationShouldRejectBlankChatId() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> telegramService.sendNotification(" ", message)
+        );
+
+        verifyNoInteractions(restTemplate);
+    }
+
+    @Test
+    void sendNotificationShouldRejectBlankMessage() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> telegramService.sendNotification(chatId, " ")
+        );
+
+        verifyNoInteractions(restTemplate);
     }
 }

@@ -1,10 +1,10 @@
+
 package com.sniper.notification.consumer;
 
+import com.sniper.notification.model.Subscriber;
 import com.sniper.notification.provider.MockSubscriberProvider;
 import com.sniper.notification.service.PriceDropProcessingService;
 import com.sniper.notification.service.RestockProcessingService;
-import com.sniper.notification.model.Subscriber;
-
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Component;
 
@@ -32,32 +32,34 @@ public class NotificationConsumer {
     public void receivePriceDrop(Map<String, Object> message) {
 
         if (message == null) {
-            System.out.println("PRICE_DROP rejected: empty message");
+            System.err.println("Received null price-drop message");
             return;
         }
 
         String eventId = getString(message, "eventId");
         Long productId = getLong(message, "productId");
         String productName = getString(message, "productName");
+        Double previousPrice = getDouble(message, "previousPrice");
         Double currentPrice = getDouble(message, "currentPrice");
         String currency = getString(message, "currency");
 
         if (eventId == null || eventId.isBlank()
-                || productId == null || currentPrice == null) {
-            System.out.println("PRICE_DROP rejected: invalid required fields");
+                || productId == null
+                || previousPrice == null
+                || currentPrice == null) {
+
+            System.err.println("Invalid price-drop message: " + message);
             return;
         }
 
         List<Subscriber> subscribers =
                 subscriberProvider.getSubscribers(productId);
 
-        System.out.println("PRICE DROP EVENT RECEIVED: " + eventId);
-        System.out.println("Subscribers found: " + subscribers.size());
-
         priceDropService.processPriceDrop(
                 eventId,
                 productId,
                 productName,
+                previousPrice,
                 currentPrice,
                 currency,
                 subscribers
@@ -68,29 +70,29 @@ public class NotificationConsumer {
     public void receiveRestock(Map<String, Object> message) {
 
         if (message == null) {
-            System.out.println("RESTOCK rejected: empty message");
+            System.err.println("Received null restock message");
             return;
         }
 
         String eventId = getString(message, "eventId");
         Long productId = getLong(message, "productId");
         String productName = getString(message, "productName");
-        Boolean previousInStock = getBoolean(message, "previousInStock");
-        Boolean currentInStock = getBoolean(message, "currentInStock");
+        Boolean previousInStock =
+                getBoolean(message, "previousInStock");
+        Boolean currentInStock =
+                getBoolean(message, "currentInStock");
 
         if (eventId == null || eventId.isBlank()
                 || productId == null
                 || previousInStock == null
                 || currentInStock == null) {
-            System.out.println("RESTOCK rejected: invalid required fields");
+
+            System.err.println("Invalid restock message: " + message);
             return;
         }
 
         List<Subscriber> subscribers =
                 subscriberProvider.getSubscribers(productId);
-
-        System.out.println("RESTOCK EVENT RECEIVED: " + eventId);
-        System.out.println("Subscribers found: " + subscribers.size());
 
         restockService.processRestock(
                 eventId,
@@ -102,16 +104,22 @@ public class NotificationConsumer {
         );
     }
 
-    private String getString(Map<String, Object> message, String key) {
+    private String getString(
+            Map<String, Object> message,
+            String key) {
+
         Object value = message.get(key);
-        return value == null ? null : value.toString();
+        return value == null ? null : String.valueOf(value);
     }
 
-    private Long getLong(Map<String, Object> message, String key) {
+    private Long getLong(
+            Map<String, Object> message,
+            String key) {
+
         Object value = message.get(key);
 
-        if (value instanceof Number) {
-            return ((Number) value).longValue();
+        if (value instanceof Number number) {
+            return number.longValue();
         }
 
         try {
@@ -121,11 +129,14 @@ public class NotificationConsumer {
         }
     }
 
-    private Double getDouble(Map<String, Object> message, String key) {
+    private Double getDouble(
+            Map<String, Object> message,
+            String key) {
+
         Object value = message.get(key);
 
-        if (value instanceof Number) {
-            return ((Number) value).doubleValue();
+        if (value instanceof Number number) {
+            return number.doubleValue();
         }
 
         try {
@@ -135,14 +146,17 @@ public class NotificationConsumer {
         }
     }
 
-    private Boolean getBoolean(Map<String, Object> message, String key) {
+    private Boolean getBoolean(
+            Map<String, Object> message,
+            String key) {
+
         Object value = message.get(key);
 
-        if (value instanceof Boolean) {
-            return (Boolean) value;
+        if (value instanceof Boolean booleanValue) {
+            return booleanValue;
         }
 
-        if (value instanceof String) {
+        if (value != null) {
             String text = value.toString();
 
             if ("true".equalsIgnoreCase(text)) {

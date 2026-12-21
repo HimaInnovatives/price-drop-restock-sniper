@@ -1,3 +1,4 @@
+
 package com.sniper.notification.service;
 
 import com.sniper.notification.model.Subscriber;
@@ -23,7 +24,10 @@ class PriceDropProcessingServiceTest {
         eventTracker = new ProcessedEventTracker();
 
         processingService = new PriceDropProcessingService(
-                emailService, telegramService, eventTracker);
+                emailService,
+                telegramService,
+                eventTracker
+        );
     }
 
     private Subscriber createSubscriber(
@@ -35,114 +39,167 @@ class PriceDropProcessingServiceTest {
 
         return new Subscriber(
                 1L,
-                "user@example.com",
-                "telegram-123",
+                "test@example.com",
+                "123456",
                 minPrice,
                 maxPrice,
                 notifyDrop,
                 true,
                 emailEnabled,
-                telegramEnabled);
+                telegramEnabled
+        );
     }
 
     @Test
-    void shouldNotifyWhenCurrentPriceEqualsMaxPrice() {
-
-        Subscriber subscriber =
-                createSubscriber(1000.0, 2000.0, true, true, false);
+    void shouldSendEmailWhenCurrentPriceEqualsMaxPrice() {
+        Subscriber subscriber = createSubscriber(
+                1000.0, 2000.0, true, true, true);
 
         processingService.processPriceDrop(
-                "event-101", 1L, "Laptop", 2000.0, "INR",
-                List.of(subscriber));
+                "event-1", 10L, "Laptop",
+                2500.0, 2000.0, "INR",
+                List.of(subscriber)
+        );
 
         verify(emailService).sendNotification(
-                eq("user@example.com"),
+                eq("test@example.com"),
                 eq("Price Drop Alert: Laptop"),
-                contains("2000.0"));
+                contains("You save: INR 500.0")
+        );
+    }
+
+    @Test
+    void shouldSendNotificationWhenCurrentPriceIsBelowMinPrice() {
+        Subscriber subscriber = createSubscriber(
+                1500.0, 2000.0, true, true, false);
+
+        processingService.processPriceDrop(
+                "event-2", 10L, "Laptop",
+                1500.0, 1000.0, "INR",
+                List.of(subscriber)
+        );
+
+        verify(emailService).sendNotification(
+                eq("test@example.com"),
+                anyString(),
+                anyString()
+        );
+    }
+
+    @Test
+    void shouldNotSendNotificationWhenPriceExceedsMaxPrice() {
+        Subscriber subscriber = createSubscriber(
+                1000.0, 2000.0, true, true, true);
+
+        processingService.processPriceDrop(
+                "event-3", 10L, "Laptop",
+                3000.0, 2500.0, "INR",
+                List.of(subscriber)
+        );
+
+        verifyNoInteractions(emailService);
+        verifyNoInteractions(telegramService);
+    }
+
+    @Test
+    void shouldNotSendNotificationWhenPreferenceDisabled() {
+        Subscriber subscriber = createSubscriber(
+                1000.0, 2000.0, false, true, true);
+
+        processingService.processPriceDrop(
+                "event-4", 10L, "Laptop",
+                2000.0, 1500.0, "INR",
+                List.of(subscriber)
+        );
+
+        verifyNoInteractions(emailService);
+        verifyNoInteractions(telegramService);
+    }
+
+    @Test
+    void shouldSendOnlyEnabledChannel() {
+        Subscriber subscriber = createSubscriber(
+                1000.0, 2000.0, true, true, false);
+
+        processingService.processPriceDrop(
+                "event-5", 10L, "Laptop",
+                2000.0, 1500.0, "INR",
+                List.of(subscriber)
+        );
+
+        verify(emailService).sendNotification(
+                anyString(), anyString(), anyString()
+        );
 
         verifyNoInteractions(telegramService);
     }
 
     @Test
-    void shouldNotifyWhenCurrentPriceIsBelowMinPrice() {
+    void shouldAllowRetryAfterEmailFailure() {
+        Subscriber subscriber = createSubscriber(
+                1000.0, 2000.0, true, true, false);
 
-        Subscriber subscriber =
-                createSubscriber(1500.0, 2000.0, true, true, false);
-
-        processingService.processPriceDrop(
-                "event-102", 1L, "Laptop", 1000.0, "INR",
-                List.of(subscriber));
-
-        verify(emailService).sendNotification(
-                eq("user@example.com"),
-                anyString(),
-                anyString());
-    }
-
-    @Test
-    void shouldNotNotifyWhenCurrentPriceExceedsMaxPrice() {
-
-        Subscriber subscriber =
-                createSubscriber(1000.0, 2000.0, true, true, true);
-
-        processingService.processPriceDrop(
-                "event-103", 1L, "Laptop", 2500.0, "INR",
-                List.of(subscriber));
-
-        verifyNoInteractions(emailService, telegramService);
-    }
-
-    @Test
-    void shouldNotNotifyWhenNotifyDropIsDisabled() {
-
-        Subscriber subscriber =
-                createSubscriber(1000.0, 2000.0, false, true, true);
-
-        processingService.processPriceDrop(
-                "event-104", 1L, "Laptop", 1500.0, "INR",
-                List.of(subscriber));
-
-        verifyNoInteractions(emailService, telegramService);
-    }
-
-    @Test
-    void shouldSendOnlyEnabledNotificationChannel() {
-
-        Subscriber subscriber =
-                createSubscriber(1000.0, 2000.0, true, false, true);
-
-        processingService.processPriceDrop(
-                "event-105", 1L, "Laptop", 1500.0, "INR",
-                List.of(subscriber));
-
-        verifyNoInteractions(emailService);
-
-        verify(telegramService).sendNotification(
-                eq("telegram-123"),
-                contains("1500.0"));
-    }
-
-    @Test
-    void failedEmailShouldAllowRetry() {
-
-        Subscriber subscriber =
-                createSubscriber(1000.0, 2000.0, true, true, false);
-
-        doThrow(new RuntimeException("Email service unavailable"))
+        doThrow(new RuntimeException("Email failed"))
                 .doNothing()
                 .when(emailService)
                 .sendNotification(anyString(), anyString(), anyString());
 
-        processingService.processPriceDrop(
-                "event-106", 1L, "Laptop", 1500.0, "INR",
-                List.of(subscriber));
+        assertThrows(RuntimeException.class, () ->
+                processingService.processPriceDrop(
+                        "event-6", 10L, "Laptop",
+                        2000.0, 1500.0, "INR",
+                        List.of(subscriber)
+                )
+        );
 
         processingService.processPriceDrop(
-                "event-106", 1L, "Laptop", 1500.0, "INR",
-                List.of(subscriber));
+                "event-6", 10L, "Laptop",
+                2000.0, 1500.0, "INR",
+                List.of(subscriber)
+        );
 
         verify(emailService, times(2)).sendNotification(
-                anyString(), anyString(), anyString());
+                anyString(), anyString(), anyString()
+        );
+    }
+
+    @Test
+    void shouldSkipDuplicateSuccessfulDelivery() {
+        Subscriber subscriber = createSubscriber(
+                1000.0, 2000.0, true, true, true);
+
+        processingService.processPriceDrop(
+                "event-7", 10L, "Laptop",
+                2000.0, 1500.0, "INR",
+                List.of(subscriber)
+        );
+
+        processingService.processPriceDrop(
+                "event-7", 10L, "Laptop",
+                2000.0, 1500.0, "INR",
+                List.of(subscriber)
+        );
+
+        verify(emailService, times(1)).sendNotification(
+                anyString(), anyString(), anyString()
+        );
+
+        verify(telegramService, times(1)).sendNotification(
+                anyString(), anyString()
+        );
+    }
+
+    @Test
+    void shouldRejectInvalidPriceDropEvent() {
+        Subscriber subscriber = createSubscriber(
+                1000.0, 2000.0, true, true, true);
+
+        assertThrows(IllegalArgumentException.class, () ->
+                processingService.processPriceDrop(
+                        "event-8", 10L, "Laptop",
+                        1500.0, 2000.0, "INR",
+                        List.of(subscriber)
+                )
+        );
     }
 }
-

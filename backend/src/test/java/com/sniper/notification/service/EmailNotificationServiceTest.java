@@ -1,3 +1,4 @@
+
 package com.sniper.notification.service;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -5,8 +6,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.mockito.ArgumentCaptor;
-
-import java.lang.reflect.Field;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -18,15 +17,10 @@ class EmailNotificationServiceTest {
     private EmailNotificationService emailService;
 
     @BeforeEach
-    void setUp() throws Exception {
+    void setUp() {
         mailSender = mock(JavaMailSender.class);
-        emailService = new EmailNotificationService(mailSender);
-
-        Field senderEmailField =
-                EmailNotificationService.class.getDeclaredField("senderEmail");
-
-        senderEmailField.setAccessible(true);
-        senderEmailField.set(emailService, "test@example.com");
+        emailService = new EmailNotificationService(
+                mailSender, "test@example.com");
     }
 
     @Test
@@ -47,13 +41,11 @@ class EmailNotificationServiceTest {
         assertEquals("test@example.com", sentMail.getFrom());
         assertArrayEquals(
                 new String[]{"recipient@example.com"},
-                sentMail.getTo()
-        );
+                sentMail.getTo());
         assertEquals("Price Drop Alert", sentMail.getSubject());
         assertEquals(
                 "The product price has dropped.",
-                sentMail.getText()
-        );
+                sentMail.getText());
     }
 
     @Test
@@ -67,15 +59,44 @@ class EmailNotificationServiceTest {
                 () -> emailService.sendNotification(
                         "recipient@example.com",
                         "Price Drop Alert",
-                        "Test message"
-                )
-        );
+                        "Test message"));
 
         assertEquals(
                 "Failed to send notification email",
-                exception.getMessage()
-        );
+                exception.getMessage());
 
         verify(mailSender).send(any(SimpleMailMessage.class));
+    }
+
+    @Test
+    void sendNotificationShouldRejectBlankRecipient() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> emailService.sendNotification(
+                        " ", "Price Drop Alert", "Test message"));
+
+        verifyNoInteractions(mailSender);
+    }
+
+    @Test
+    void sendNotificationShouldRejectBlankSubject() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> emailService.sendNotification(
+                        "recipient@example.com", " ", "Test message"));
+
+        verifyNoInteractions(mailSender);
+    }
+
+    @Test
+    void sendNotificationShouldRejectBlankMessage() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> emailService.sendNotification(
+                        "recipient@example.com",
+                        "Price Drop Alert",
+                        " "));
+
+        verifyNoInteractions(mailSender);
     }
 }

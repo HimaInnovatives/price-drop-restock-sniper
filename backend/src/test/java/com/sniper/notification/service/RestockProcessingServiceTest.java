@@ -1,3 +1,4 @@
+
 package com.sniper.notification.service;
 
 import com.sniper.notification.model.Subscriber;
@@ -6,6 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.*;
 
 class RestockProcessingServiceTest {
@@ -121,9 +123,10 @@ class RestockProcessingServiceTest {
                 .when(emailService)
                 .sendNotification(anyString(), anyString(), anyString());
 
-        processingService.processRestock(
-                "event-206", 1L, "Laptop",
-                false, true, List.of(subscriber));
+        assertThrows(RuntimeException.class, () ->
+                processingService.processRestock(
+                        "event-206", 1L, "Laptop",
+                        false, true, List.of(subscriber)));
 
         processingService.processRestock(
                 "event-206", 1L, "Laptop",
@@ -132,5 +135,51 @@ class RestockProcessingServiceTest {
         verify(emailService, times(2)).sendNotification(
                 anyString(), anyString(), anyString());
     }
-}
 
+    @Test
+    void telegramShouldStillBeAttemptedWhenEmailFails() {
+
+        Subscriber subscriber = createSubscriber(true, true, true);
+
+        doThrow(new RuntimeException("Email service unavailable"))
+                .when(emailService)
+                .sendNotification(anyString(), anyString(), anyString());
+
+        assertThrows(RuntimeException.class, () ->
+                processingService.processRestock(
+                        "event-207", 1L, "Laptop",
+                        false, true, List.of(subscriber)));
+
+        verify(emailService, times(1)).sendNotification(
+                anyString(), anyString(), anyString());
+
+        verify(telegramService, times(1)).sendNotification(
+                eq("telegram-123"), anyString());
+    }
+
+    @Test
+    void successfulEmailShouldNotBeDuplicatedWhenTelegramFails() {
+
+        Subscriber subscriber = createSubscriber(true, true, true);
+
+        doThrow(new RuntimeException("Telegram unavailable"))
+                .doNothing()
+                .when(telegramService)
+                .sendNotification(anyString(), anyString());
+
+        assertThrows(RuntimeException.class, () ->
+                processingService.processRestock(
+                        "event-208", 1L, "Laptop",
+                        false, true, List.of(subscriber)));
+
+        processingService.processRestock(
+                "event-208", 1L, "Laptop",
+                false, true, List.of(subscriber));
+
+        verify(emailService, times(1)).sendNotification(
+                anyString(), anyString(), anyString());
+
+        verify(telegramService, times(2)).sendNotification(
+                anyString(), anyString());
+    }
+}
